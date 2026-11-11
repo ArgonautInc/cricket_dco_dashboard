@@ -2817,6 +2817,13 @@ function signOut() {
 }
 
 /* ── BigQuery query helper — proxied through api/bq-query.js ── */
+/* Segment as the dashboard groups it. Older lookup rows keep the Plans
+   line split in a separate Sub-Segment column ("Plans Selection" +
+   "1 line"); newer ones fold it into Segment ("Plans Selection - 1 line").
+   Appending Sub-Segment makes both arrive in the same shape, and
+   stageCanonicalKey() then maps them onto one name. */
+const BQ_STAGE_SQL = "TRIM(CONCAT(`Segment`, IF(`Sub-Segment` IS NULL OR TRIM(`Sub-Segment`) = '', '', CONCAT(' - ', TRIM(`Sub-Segment`)))))";
+
 async function bqQuery(sql) {
   const res = await fetch('api/bq-query', {
     method: 'POST',
@@ -2865,7 +2872,7 @@ async function loadBigQueryData() {
         GROUP BY \`Flight\`, mkt
       `),
       bqQuery(`
-        SELECT \`Flight\` as quarter, TRIM(\`Segment\`) as stage,
+        SELECT \`Flight\` as quarter, ${BQ_STAGE_SQL} as stage,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
@@ -2884,7 +2891,7 @@ async function loadBigQueryData() {
         SELECT
           \`Flight\` as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          TRIM(\`Segment\`) as stage,
+          ${BQ_STAGE_SQL} as stage,
           SAFE_DIVIDE(SUM(\`Total Ads Requested\`), NULLIF(SUM(\`Cookie ID Reach: Total Ad Reach\`), 0)) as freq,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
@@ -2909,7 +2916,7 @@ async function loadBigQueryData() {
         SELECT
           \`Flight\` as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          TRIM(\`Segment\`) as stage,
+          ${BQ_STAGE_SQL} as stage,
           \`Creative Offer Name\` as creative,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT CAST(\`Version ID\` AS STRING) IGNORE NULLS LIMIT 500), ' ') as versionIds,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT CAST(\`Creative ID\` AS STRING) IGNORE NULLS LIMIT 100), ' ') as creativeIds,
@@ -3055,7 +3062,7 @@ async function tryLoadStageCreativeDailyData() {
             CAST(\`${field}\` AS STRING) as day,
             \`Flight\` as q,
             CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-            TRIM(\`Segment\`) as stage,
+            ${BQ_STAGE_SQL} as stage,
             SUM(\`Total Ads Requested\`) as imps,
             SUM(\`Clicks\`) as clicks,
             SUM(\`CKT_bNON_HISPANIC_ORDER Count\`) as gmOrdCount,
@@ -3074,7 +3081,7 @@ async function tryLoadStageCreativeDailyData() {
             CAST(\`${field}\` AS STRING) as day,
             \`Flight\` as q,
             CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-            TRIM(\`Segment\`) as stage,
+            ${BQ_STAGE_SQL} as stage,
             \`Creative Offer Name\` as creative,
             TRIM(\`Site\`) as site,
             SUM(\`Total Ads Requested\`) as imps,
@@ -4041,10 +4048,18 @@ const STAGE_ALIAS_GROUPS = [
   // they're reported as separate stages.
   ['BYOD Visitor', 'BYOD Engager'],
   ['Device Page Visitor', 'Device PDP'],
+  // Plans line split: lookup Segment + Sub-Segment, the newer folded-in
+  // Segment names, and the creative-name split below all land here.
+  ['Plans - One Line Selected',   'Plans Selection - 1 line',  'Plans Selection - 1 Line',  'Plans - 1 Line Selected'],
+  ['Plans - Two Lines Selected',  'Plans Selection - 2 line',  'Plans Selection - 2 Lines', 'Plans - 2 Lines Selected'],
+  ['Plans - Four Lines Selected', 'Plans Selection - 4 line',  'Plans Selection - 4 Lines', 'Plans - 4 Lines Selected'],
 ];
+/* Matched ignoring case, spacing and punctuation, so "1 line" vs
+   "1 Line" or "-" vs "–" can't split a stage in two. */
+const stageAliasKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const STAGE_ALIAS_MAP = (() => {
   const map = new Map();
-  STAGE_ALIAS_GROUPS.forEach(group => group.forEach(name => map.set(name, group[0])));
+  STAGE_ALIAS_GROUPS.forEach(group => group.forEach(name => map.set(stageAliasKey(name), group[0])));
   return map;
 })();
 
@@ -4061,12 +4076,14 @@ function stageLabel(stage) {
    shows up in every quarter's Creative Offer Name — confirmed against the
    Q3 trafficking matrix's Content Codes (single_line / 2_for_65_line /
    4_for_25_line). Creatives that don't mention a line count (e.g. Supreme
-   Unlimited) stay under the plain "Plans Selection" bucket. */
+   Unlimited) stay under the plain "Plans Selection" bucket. No trailing
+   word boundary: offer names squash the words together ("4Linesfor$25"). */
+const PLAN_LINE_STAGES = { '1 Line':'Plans - One Line Selected', '2 Lines':'Plans - Two Lines Selected', '4 Lines':'Plans - Four Lines Selected' };
 function planLineTactic(creative) {
   const s = String(creative || '');
-  if (/\b4\s*lines?\b/i.test(s)) return '4 Lines';
-  if (/\b2\s*lines?\b/i.test(s)) return '2 Lines';
-  if (/\bsingle\s*line\b|\b1\s*line\b/i.test(s)) return '1 Line';
+  if (/\b4\s*lines?/i.test(s)) return '4 Lines';
+  if (/\b2\s*lines?/i.test(s)) return '2 Lines';
+  if (/\bsingle\s*line|\b1\s*line/i.test(s)) return '1 Line';
   return null;
 }
 
@@ -4076,10 +4093,10 @@ function planLineTactic(creative) {
    split by line-count tactic (see planLineTactic above). */
 function stageCanonicalKey(stage, creative) {
   const label = stageLabel(stage);
-  const canon = STAGE_ALIAS_MAP.get(label) || label;
+  const canon = STAGE_ALIAS_MAP.get(stageAliasKey(label)) || label;
   if (canon === 'Plans Selection' && creative) {
     const line = planLineTactic(creative);
-    if (line) return `Plans Selection – ${line}`;
+    if (line) return PLAN_LINE_STAGES[line];
   }
   return canon;
 }
@@ -4430,9 +4447,9 @@ const STAGE_COLORS = {
   'Deals Browser':       '#C96A00',
   'Deals Research':      '#D96C00',
   'Plans Selection':     '#A050BE',
-  'Plans Selection – 1 Line':  '#8A3FA0',
-  'Plans Selection – 2 Lines': '#A050BE',
-  'Plans Selection – 4 Lines': '#C070DC',
+  'Plans - One Line Selected':   '#8A3FA0',
+  'Plans - Two Lines Selected':  '#B05FD0',
+  'Plans - Four Lines Selected': '#C987E2',
   'Multi Month Plans':   '#E5202E',
   'Device Page Visitor': '#FF6B35',
   'Cart Abandoner':      '#FFB800',
@@ -5834,7 +5851,7 @@ function cfNormOffer(s) {
 /* The composite grouping/lookup key. Prefixed so it can never collide with
    the wildcard key below, even if a segment were literally named "*". */
 function cfSegmentOfferKey(stage, offer) {
-  return 's:' + cfNormOffer(stage) + '|' + cfNormOffer(offer);
+  return 's:' + cfNormOffer(stageCanonicalKey(stage, offer)) + '|' + cfNormOffer(offer);
 }
 
 /* Used only for versions resolved through the OFFER_MAP fallback (see
@@ -5914,7 +5931,7 @@ async function cfFetchVersionOfferMap() {
     let rows;
     try {
       rows = await bqQuery(`
-        SELECT DISTINCT \`${field}\` as version, \`Segment\` as segment, \`Creative Offer Name\` as offer
+        SELECT DISTINCT \`${field}\` as version, ${BQ_STAGE_SQL} as segment, \`Creative Offer Name\` as offer
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
         WHERE \`${field}\` IS NOT NULL AND \`Creative Offer Name\` IS NOT NULL AND \`Segment\` IS NOT NULL
       `);
@@ -6086,7 +6103,7 @@ async function vfLoadVersionData() {
       SELECT
         \`Flight\` as q,
         CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-        TRIM(\`Segment\`) as stage,
+        ${BQ_STAGE_SQL} as stage,
         \`Creative Offer Name\` as creative,
         \`${VF_FIELD}\` as version,${VF_METRIC_COLS}
       FROM \`crk-dco-dash.reporting_data.deliveries_view\`
@@ -6096,7 +6113,7 @@ async function vfLoadVersionData() {
     `);
     VF_STAGES = (rows || [])
       .map(r => vfNumRow(r, {
-        q: r.q, mkt: r.mkt, stage: r.stage,
+        q: r.q, mkt: r.mkt, stage: stageCanonicalKey(r.stage, r.creative),
         creative: r.creative || '',
         version: String(r.version || '').trim(),
       }))
@@ -6121,7 +6138,7 @@ async function vfFetchVersionDaily(version) {
           CAST(\`${dateField}\` AS STRING) as day,
           \`Flight\` as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          TRIM(\`Segment\`) as stage,
+          ${BQ_STAGE_SQL} as stage,
           \`Creative Offer Name\` as creative,${VF_METRIC_COLS}
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
         WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
@@ -6132,7 +6149,7 @@ async function vfFetchVersionDaily(version) {
       if (rows && rows.length) {
         VF_DATE_FIELD = dateField;
         return rows.map(r => vfNumRow(r, {
-          day: r.day, q: r.q, mkt: r.mkt, stage: r.stage, creative: r.creative || '',
+          day: r.day, q: r.q, mkt: r.mkt, stage: stageCanonicalKey(r.stage, r.creative), creative: r.creative || '',
         }));
       }
     } catch (e) { /* wrong column name — try the next candidate */ }
@@ -8793,7 +8810,7 @@ const ONESHEET_SEGMENT_ORDER = [
   'Cricket Research', 'Device Browser', 'Device Page Visitor', 'Plans Browser',
   'Tablet Plan', 'Smartwatch Plan', 'Smartphones', 'Product Page Visitor',
   'BYOD Visitor', 'Multi Month Plans', 'Compatibility Check',
-  'Plans Selection', 'Plans Selection – 1 Line', 'Plans Selection – 2 Lines', 'Plans Selection – 4 Lines',
+  'Plans Selection', 'Plans - One Line Selected', 'Plans - Two Lines Selected', 'Plans - Four Lines Selected',
   'Device Cart Plan Select', 'Cart Abandoner', 'Checkout',
   'Order', 'D-TREE Default',
 ];
