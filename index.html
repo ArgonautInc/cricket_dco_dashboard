@@ -794,6 +794,18 @@ svg { display: block; }
   vertical-align: 1px;
 }
 .pv-tr-child.is-top .pv-td-child { font-weight: 600 !important; }
+.pv-pi-lv { color: var(--muted); }
+.pv-pi-flag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--border-s);
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  vertical-align: 1px;
+}
+.pv-pi-note { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0 0 10px; max-width: 1100px; }
 
 /* ── Trends ──────────────────────────────────────────────── */
 .tr-metric-pills {
@@ -2425,7 +2437,7 @@ svg { display: block; }
             <select class="an-select" id="pvGroup1" data-level="1"></select>
             <span style="color:var(--muted)">▸</span>
             <select class="an-select" id="pvGroup2" data-level="2"></select>
-            <button class="btn-ghost btn-sm" id="pvPresetSite" title="Site ▸ Initiative ▸ Creative with Global Count, GM Orders, Media Cost and Impressions — the delivery pivot workbook view">Site ▸ Initiative ▸ Creative</button>
+            <button class="btn-ghost btn-sm" id="pvPresetSite" title="Site ▸ Initiative ▸ Creative with Penetration Index, Global Count, GM Orders, Media Cost and Impressions — the delivery pivot workbook view, creatives ranked by Penetration Index">Site ▸ Initiative ▸ Creative</button>
           </div>
         </div>
         <div class="pv-control-group" id="pvLayoutGroup">
@@ -8869,6 +8881,21 @@ function oneSheetTopN(rows, sortKey, n = 5) {
   return [...rows].sort((a, b) => (b[sortKey]||0) - (a[sortKey]||0)).slice(0, n);
 }
 
+/* Bottom 3 per KPI table. Only creatives with at least
+   ONESHEET_LOW_SAMPLE_IMPS impressions qualify — otherwise every "bottom"
+   list would just be the smallest test creatives — and anything already
+   in that table's Top 5 is skipped so the two lists never overlap.
+   Listed worst first. */
+const ONESHEET_BOTTOM_N = 3;
+const oneSheetRowKey = r => [r.q, r.mkt, r.stage, r.creative].join('␟');
+function oneSheetBottomN(rows, top, { eligible, worstFirst }, n = ONESHEET_BOTTOM_N) {
+  const taken = new Set(top.map(oneSheetRowKey));
+  return rows
+    .filter(r => r.imps >= ONESHEET_LOW_SAMPLE_IMPS && !taken.has(oneSheetRowKey(r)) && eligible(r))
+    .sort(worstFirst)
+    .slice(0, n);
+}
+
 function oneSheetTopNByCpo(rows, n = 5) {
   return rows
     .filter(r => r.gmOrd > 0 && (r.spend||0) > 0 && r.cpo != null)
@@ -8987,6 +9014,19 @@ function oneSheetRenderTopTable(title, rows, cols, opts) {
   const blankTh = '<th></th>'.repeat(blankSlots);
   const blankTd = '<td></td>'.repeat(blankSlots);
 
+  const bottom = opts.bottom || [];
+  const bottomHtml = bottom.length ? `
+      <tr class="bottom-head"><td colspan="${3 + MAX_METRIC_SLOTS}">Bottom ${bottom.length} · worst first${opts.bottomNote ? ' · ' + esc(opts.bottomNote) : ''}</td></tr>
+      ${bottom.map((r,i)=>`<tr class="bottom-row${i%2===0?' even':''}">
+        <td class="rank">${i+1}</td>
+        <td class="cr-cell">
+          ${showQBadge ? `<div class="cr-badges"><span class="badge ${esc(r.q.toLowerCase())}">${esc(r.q)}</span></div>` : ''}
+          <div class="cr-name">${esc(oneSheetShortenCreativeName(offerLabel(r.creative))||'—')}</div>
+        </td>
+        <td class="seg-cell">${esc(stageLabel(r.stage))}</td>
+        ${cols.map(c=>`<td class="val">${c.fmt(r[c.key])}</td>`).join('')}${blankTd}
+      </tr>`).join('')}` : '';
+
   return `<div class="tbl-wrap">
     <div class="tbl-head">${esc(title)}</div>
     <table class="os-table">
@@ -9000,7 +9040,7 @@ function oneSheetRenderTopTable(title, rows, cols, opts) {
         </td>
         <td class="seg-cell">${esc(stageLabel(r.stage))}</td>
         ${cols.map(c=>`<td class="val">${c.fmt(r[c.key])}</td>`).join('')}${blankTd}
-      </tr>`).join('')}</tbody></table>
+      </tr>`).join('')}${bottomHtml}</tbody></table>
     ${rows.some(r=>r.lowSample) ? `<div class="no-data">* fewer than ${FMT.abbr(ONESHEET_LOW_SAMPLE_IMPS)} impressions this period — small sample</div>` : ''}
   </div>`;
 }
@@ -9062,33 +9102,43 @@ function oneSheetRenderInitiativeTable(groups) {
    as page 1 so it follows the Overview's quarters / market / date range. */
 const ONESHEET_PIVOT_LEVELS = ['initiative', 'creative'];
 const ONESHEET_PIVOT_COLS = [
+  { key:'pi',        label:'Pen. Index',   fmt:v => piFmt(v) },  // piFmt is defined later in this script
   { key:'gmLpv',     label:'Global Count', fmt:v => FMT.num(v) },
   { key:'gmOrd',     label:'Order Count',  fmt:v => FMT.num(v) },
   { key:'mediaCost', label:'Media Cost',   fmt:v => '$' + v.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 }) },
   { key:'imps',      label:'Impressions',  fmt:v => FMT.num(v) },
 ];
+/* Creatives within each Initiative are ranked by Penetration Index (each
+   creative indexed against its own funnel stage's median), low volume
+   last; Initiatives themselves stay ordered by impressions. */
 function oneSheetBuildInitiativePivot(creatives) {
-  const rows = creatives.map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative) }));
-  return { rows, tree: pvBuildTree(rows, ONESHEET_PIVOT_LEVELS, 'imps', -1) };
+  const rows = piAnnotateMedians(creatives).map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative) }));
+  return { rows, tree: pvBuildTree(rows, ONESHEET_PIVOT_LEVELS, 'pi', -1) };
+}
+function oneSheetPivotCell(c, rows) {
+  if (c.key !== 'pi') return c.fmt(pvAggregate(rows, c.key));
+  const info = piInfo(rows);
+  return piFmt(info.pi) + (info.lowVolume && info.pi != null ? '<sup class="lv">LV</sup>' : '');
 }
 
 function oneSheetRenderPivotPage(model, headerHtml) {
   const p = model.pivot;
   return `<div class="page os-page-2" contenteditable="${model.editable}">
   <div class="os-header">${headerHtml}</div>
-  <div class="section-label">Delivery Pivot: Initiative ▸ Creative</div>
+  <div class="section-label">Delivery Pivot: Initiative ▸ Creative (ranked by Penetration Index)</div>
   <table class="pivot-table">
     <thead><tr><th>Initiative ▸ Creative Offer Name</th>${ONESHEET_PIVOT_COLS.map(c => `<th class="num">${c.label}</th>`).join('')}</tr></thead>
     <tbody>${p.tree.map(n => `<tr class="grp">
         <td>${esc(n.value)}</td>
-        ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${c.fmt(pvAggregate(n.rows, c.key))}</td>`).join('')}
-      </tr>${n.children.map(cn => `<tr class="leaf">
-        <td style="padding-left:24px">${esc(pvDimValueLabel(cn.key, cn.value))}</td>
-        ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${c.fmt(pvAggregate(cn.rows, c.key))}</td>`).join('')}
+        ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, n.rows)}</td>`).join('')}
+      </tr>${n.children.map((cn, i) => `<tr class="leaf">
+        <td style="padding-left:24px"><span class="pv-rk">${i + 1}</span>${esc(pvDimValueLabel(cn.key, cn.value))}</td>
+        ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, cn.rows)}</td>`).join('')}
       </tr>`).join('')}`).join('')}
-      <tr class="grand"><td>Grand Total</td>${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${c.fmt(pvAggregate(p.rows, c.key))}</td>`).join('')}</tr>
+      <tr class="grand"><td>Grand Total</td>${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, p.rows)}</td>`).join('')}</tr>
     </tbody>
   </table>
+  <div class="pi-foot">Pen. Index = Buy Flow Penetration Index: buy-flow depth per 1K impressions, 100 = median creative in the same funnel stage (≥${PI_TOP_CUTOFF} top performer, &lt;${PI_UNDER_CUTOFF} underperforming). LV = low volume (under ${FMT.abbr(PI_MIN_IMPS)} imps or ${PI_MIN_EVENTS} events), ranked last. Adapted model: combined landing-page count, no intended-page split yet. Not comparable across funnel stages.</div>
   <div class="os-footer">
     <span>All sites combined · Global Count = GM global landing-page visits · Order Count = GM orders · Media Cost = Flashtalking media cost</span>
     <span>Argonaut</span>
@@ -9265,6 +9315,26 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   const topCpo    = oneSheetTopNByCpo(model.creatives);
   const topLpvr   = oneSheetTopN(model.creatives.filter(r=>r.gmLpvr>0), 'gmLpvr');
   const topCtr    = oneSheetTopN(model.creatives.filter(r=>r.ctr>0), 'ctr');
+
+  // Bottom 3 per KPI (min 25K imps, never overlapping that table's Top 5).
+  // Orders: fewest orders, ties broken by MORE impressions (more delivery
+  // for the same zero is worse). CPO: highest, among creatives with
+  // orders. LPVR / CTR: lowest non-zero (a zero is usually a tracking gap,
+  // same exclusion the Top 5 tables use).
+  const minImpsNote = `min ${FMT.abbr(ONESHEET_LOW_SAMPLE_IMPS)} imps`;
+  const bottomOrders = oneSheetBottomN(model.creatives, topOrders, {
+    eligible: () => true,
+    worstFirst: (a, b) => (a.gmOrd||0) - (b.gmOrd||0) || b.imps - a.imps });
+  const bottomCpo = oneSheetBottomN(model.creatives, topCpo, {
+    eligible: r => r.gmOrd > 0 && (r.spend||0) > 0 && r.cpo != null,
+    worstFirst: (a, b) => b.cpo - a.cpo });
+  const bottomLpvr = oneSheetBottomN(model.creatives, topLpvr, {
+    eligible: r => r.gmLpvr > 0,
+    worstFirst: (a, b) => a.gmLpvr - b.gmLpvr });
+  const bottomCtr = oneSheetBottomN(model.creatives, topCtr, {
+    eligible: r => r.ctr > 0,
+    worstFirst: (a, b) => a.ctr - b.ctr });
+
   const editable  = opts.autoPrint ? 'false' : 'true';
   model.editable  = editable;
 
@@ -9332,6 +9402,11 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   .pivot-table tr.grp td{background:#e9eef3;font-weight:800;font-size:9.5px;border-top:2px solid #cfd8e2}
   .pivot-table tr.leaf td{color:#444;word-break:break-word}
   .pivot-table tr.grand td{background:#f0fbea;font-weight:800;border-top:2px solid #cde8ae}
+  .pivot-table sup.lv{font-size:6.5px;font-weight:700;color:#999;margin-left:2px}
+  .pivot-table .pv-rk{display:inline-block;min-width:14px;color:#bbb;font-weight:800;margin-right:4px}
+  .pi-foot{font-size:8px;color:#999;line-height:1.5;margin-bottom:8px}
+  .os-table tr.bottom-head td{background:#fdf1f0;color:#a8322a;font-size:8px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:4px 8px;border-top:1px solid #f3d3cf}
+  .os-table tr.bottom-row .rank{color:#e3a29b}
   .os-page-2{margin-top:28px}
   .no-data{color:#bbb;font-size:9px;padding:10px 8px}
 
@@ -9376,27 +9451,27 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   ${oneSheetRenderFunnelTable(model.funnelRows)}
   ${oneSheetRenderFunnelFootnote(model)}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: Orders', topOrders, [
-    {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v)},
+  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: Orders', topOrders, [
+    {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v||0)},
     {key:'cpo',   label:'CPO',    fmt:v=>v!=null?'$'+v.toFixed(2):'—'},
     {key:'imps',  label:'Imps',   fmt:v=>FMT.abbr(v)},
     {key:'tdor',  label:'TDOR',   fmt:v=>(v*100).toFixed(4)+'%'},
-  ], {showQBadge: multiQ})}
+  ], {showQBadge: multiQ, bottom: bottomOrders, bottomNote: minImpsNote})}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: CPO (Spend ÷ Orders)', topCpo, [
+  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: CPO (Spend ÷ Orders)', topCpo, [
     {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v)},
     {key:'cpo',   label:'CPO',    fmt:v=>'$'+v.toFixed(2)},
-  ], {showQBadge: multiQ})}
+  ], {showQBadge: multiQ, bottom: bottomCpo, bottomNote: minImpsNote + ', creatives with orders'})}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: LPVR (Global Spotlight Hits ÷ Impressions)', topLpvr, [
+  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: LPVR (Global Spotlight Hits ÷ Impressions)', topLpvr, [
     {key:'imps',   label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'gmLpvr', label:'LPVR', fmt:v=>FMT.pct2(v)},
-  ], {showQBadge: multiQ})}
+  ], {showQBadge: multiQ, bottom: bottomLpvr, bottomNote: minImpsNote})}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: CTR', topCtr, [
+  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: CTR', topCtr, [
     {key:'imps', label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'ctr',  label:'CTR',  fmt:v=>FMT.pct(v)},
-  ], {showQBadge: multiQ})}
+  ], {showQBadge: multiQ, bottom: bottomCtr, bottomNote: minImpsNote})}
   ${oneSheetRenderInitiativeTable(oneSheetBuildInitiativeTop(model.creatives))}
 
   <div class="two-col">
@@ -10484,7 +10559,88 @@ window.__onTabSwitch = function(tab) {
    MODULE · PIVOT TABLE
    ═══════════════════════════════════════════════════════════ */
 
+/* ── Buy Flow Penetration Index — Pivot + One-Sheeter roll-up ──
+   Same adapted arithmetic as crPenetrationScoreRows (Creative Health
+   export) — see the ADAPTATION NOTE there: no S1/S2 split in the pipeline,
+   so LPV is the combined GM landing-page count and there is no intent
+   bonus. Per the model's roll-up rule, raw counts are SUMMED for whatever
+   set of rows a pivot cell covers and the equation is applied once —
+   rates are never averaged.
+
+   Indexing never crosses buckets (bucket = funnel Stage): each row
+   carries its own stage's median Depth Rate (piMedianDr, computed at
+   Stage × Creative grain by piAnnotateMedians), and a cell's index is
+       PI = 100 × D ÷ Σ(imps × stage median DR ÷ 1,000)
+   i.e. actual depth points vs. the depth points that cell's impressions
+   would have earned at their own stage's median. For a single-stage cell
+   that is exactly the model's 100 × DR ÷ M; for a cell spanning stages
+   (a Site subtotal, the Grand Total) each stage is still only measured
+   against its own median. */
+function piCounts(rows) {
+  let imps = 0, clicks = 0, lpvRaw = 0, ord = 0, expD = 0;
+  rows.forEach(r => {
+    const i = r.imps || 0;
+    imps += i; clicks += r.clicks || 0; ord += r.gmOrd || 0;
+    lpvRaw += (r.gmLpvr || 0) * i;
+    expD += i * (r.piMedianDr || 0) / 1000;
+  });
+  const lpv    = Math.round(lpvRaw);
+  const nClick = Math.max(0, clicks - lpv);   // residual clicks
+  const nLpv   = Math.max(0, lpv - ord);      // landing tier, order tier stripped out
+  const d      = 1 * nLpv + 10 * ord + 0.5 * nClick;
+  return { imps, lpv, ord, d, expD };
+}
+function piInfo(rows) {
+  const c = piCounts(rows);
+  const pi = c.expD > 0 ? 100 * c.d / c.expD : null;
+  const lowVolume = c.imps < PI_MIN_IMPS || (c.lpv + c.ord) < PI_MIN_EVENTS;
+  const band = pi == null ? 'N/A'
+    : lowVolume              ? 'Low volume'
+    : pi >= PI_TOP_CUTOFF    ? 'Top performer'
+    : pi <  PI_UNDER_CUTOFF  ? 'Underperforming'
+    : 'On-par';
+  return { pi, band, lowVolume, unbanded: pi == null || lowVolume };
+}
+/* Stamps every row with its stage's median Depth Rate. Medians are taken
+   across creatives (Stage × Creative grain, summing whatever q/mkt/site
+   rows a creative has) — call this BEFORE any Initiative / Creative Type
+   filtering so a filter doesn't move the baseline. */
+function piAnnotateMedians(rows) {
+  const byCreative = new Map();
+  rows.forEach(r => {
+    const k = r.stage + '␟' + r.creative;
+    if (!byCreative.has(k)) byCreative.set(k, { stage: r.stage, rows: [] });
+    byCreative.get(k).rows.push(r);
+  });
+  const drsByStage = new Map();
+  byCreative.forEach(g => {
+    const c = piCounts(g.rows);
+    if (!(c.imps > 0)) return;
+    if (!drsByStage.has(g.stage)) drsByStage.set(g.stage, []);
+    drsByStage.get(g.stage).push(1000 * c.d / c.imps);
+  });
+  const medians = new Map();
+  drsByStage.forEach((drs, stage) => {
+    drs.sort((a, b) => a - b);
+    const mid = Math.floor(drs.length / 2);
+    medians.set(stage, drs.length % 2 ? drs[mid] : (drs[mid - 1] + drs[mid]) / 2);
+  });
+  return rows.map(r => ({ ...r, piMedianDr: medians.get(r.stage) || 0 }));
+}
+const piFmt = v => v == null ? '—' : String(Math.round(v));
+/* Ranks scored+banded creatives first (by PI), low-volume / unscoreable
+   ones after them regardless of direction, so a 2K-impression creative
+   with one lucky order can't sit at #1. */
+function piCompareNodes(aRows, bRows, sortDir) {
+  const a = piInfo(aRows), b = piInfo(bRows);
+  return (a.unbanded - b.unbanded) || ((a.pi ?? -1) - (b.pi ?? -1)) * sortDir;
+}
+const PI_NOTE_HTML = `<b>Penetration Index</b> — how far down the buy flow users travelled per 1K impressions, indexed so <b>100 = the median creative in the same funnel stage</b>. ` +
+  `≥${PI_TOP_CUTOFF} Top performer · ${PI_UNDER_CUTOFF}–${PI_TOP_CUTOFF} On-par · &lt;${PI_UNDER_CUTOFF} Underperforming · <b>LV</b> = low volume (under ${FMT.abbr(PI_MIN_IMPS)} imps or ${PI_MIN_EVENTS} landing + order events), ranked last. ` +
+  `Adapted: uses the combined GM landing-page count (no intended-page S1/S2 split yet), so there's no intent bonus. Orders are ~2% of the score — read it next to Orders, not instead of them. Compare within a stage, not across.`;
+
 const PV_METRICS = [
+  { key:'pi',     label:'Penetration Index', creativeOnly:true, fmt:piFmt },
   { key:'imps',   label:'Impressions', stageOnly:false, fmt:v=>FMT.abbr(v) },
   { key:'clicks', label:'Clicks',      stageOnly:false, fmt:v=>FMT.abbr(v) },
   { key:'ctr',    label:'CTR',         stageOnly:false, fmt:v=>(v*100).toFixed(3)+'%' },
@@ -10603,7 +10759,7 @@ function pvExtractOfferType(creativeOfferName) {
   return hit ? hit.label : PV_OFFER_TYPE_OTHER;
 }
 
-let pvState = { src:'creatives', layout:'grouped', groupBy:['stage','creative'], rowDim:'creative', colDim:'stage', metrics:['imps','clicks','ctr'], sortMetric:'imps', sortCol:'__total__', sortDir:-1, mkt:'all', qs:[...ALL_QS], initiative:'all', creativeType:'all', dateFrom:null, dateTo:null, collapsed:new Set() };
+let pvState = { src:'creatives', layout:'grouped', groupBy:['stage','creative'], rowDim:'creative', colDim:'stage', metrics:['pi','imps','clicks','ctr'], sortMetric:'pi', sortCol:'__total__', sortDir:-1, mkt:'all', qs:[...ALL_QS], initiative:'all', creativeType:'all', dateFrom:null, dateTo:null, collapsed:new Set() };
 
 /* Grouped layout nests creatives under their funnel stage, so it only has
    something to nest when the creative-level rows are loaded. */
@@ -10638,15 +10794,19 @@ function pvPool() {
   // only apply at creative grain — spread into a new object rather than
   // mutating the cached rows other tabs (Analytics, Creatives) share.
   const isCreative = pvState.src === 'creatives';
-  const withDims = isCreative
-    ? raw.map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative), campaign: pvExtractInitiative(r.creative), offerType: pvExtractOfferType(r.creative) }))
-    : raw;
-  return withDims.filter(r =>
-    (pvState.mkt === 'all' || r.mkt === pvState.mkt) &&
-    pvState.qs.includes(r.q) &&
-    (!isCreative || attrMatches(pvState, r))
-  );
+  const scoped = raw.filter(r =>
+    (pvState.mkt === 'all' || r.mkt === pvState.mkt) && pvState.qs.includes(r.q));
+  if (!isCreative) return scoped;
+  // Penetration Index stage medians are set from the quarter / market /
+  // date scope, before the Initiative / Creative Type filters narrow it.
+  return piAnnotateMedians(scoped)
+    .map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative), campaign: pvExtractInitiative(r.creative), offerType: pvExtractOfferType(r.creative) }))
+    .filter(r => attrMatches(pvState, r));
 }
+
+/* Inverse metrics (lower = better) don't rank the grouped leaves; the
+   Penetration Index does instead. */
+const pvRankBy = () => PV_INVERSE_METRICS.includes(pvState.sortMetric) ? 'pi' : pvState.sortMetric;
 
 function pvAggregate(rows, metric) {
   const imps    = rows.reduce((s,r) => s+(r.imps  ||0), 0);
@@ -10679,6 +10839,7 @@ function pvAggregate(rows, metric) {
     case 'tdor':   return imps   ? (gmOrd+hmOrd)/imps : 0;
     case 'gmTdor': return imps   ? wGmTd/imps  : 0;
     case 'freq':   return imps   ? wFreq/imps  : 0;
+    case 'pi':     return piInfo(rows).pi;
     default: return 0;
   }
 }
@@ -10727,7 +10888,7 @@ function pvUpdateSelects() {
 
   // Drop any selected metrics that don't apply to the current data source
   // (e.g. stage-only metrics when viewing By Creative) — keep at least one.
-  const availableMetrics = PV_METRICS.filter(m => !m.stageOnly || !isCreative);
+  const availableMetrics = PV_METRICS.filter(m => isCreative ? !m.stageOnly : !m.creativeOnly);
   pvState.metrics = pvState.metrics.filter(k => availableMetrics.some(m => m.key === k));
   if (!pvState.metrics.length) pvState.metrics = [availableMetrics[0].key];
 
@@ -10797,6 +10958,12 @@ const PV_INVERSE_METRICS = ['cpc', 'cpo', 'freq'];
    clearly distinguishable. Inverse metrics (CPC/CPO/freq — lower is better)
    flip the scale so a low value still reads as green. */
 function pvHeatStyle(metric, v, min, max) {
+  // Penetration Index shades by its fixed bands, not the table's min/max.
+  if (metric === 'pi') {
+    if (v == null) return '';
+    const hue = v >= PI_TOP_CUTOFF ? 120 : v < PI_UNDER_CUTOFF ? 0 : 60;
+    return ` style="background:hsla(${hue},72%,45%,0.24)"`;
+  }
   if (!(v > 0) || max <= min) return '';
   let t = (v - min) / (max - min);
   if (PV_INVERSE_METRICS.includes(metric)) t = 1 - t;
@@ -10821,15 +10988,32 @@ function pvBuildTree(rows, levels, rankBy, sortDir, depth = 0, path = '') {
   });
   const val = n => pvAggregate(n.rows, rankBy);
   const unassignedLast = (a, b) => (a.value === INITIATIVE_UNASSIGNED) - (b.value === INITIATIVE_UNASSIGNED);
-  nodes.sort(isLeaf ? (a, b) => (val(a) - val(b)) * sortDir : (a, b) => unassignedLast(a, b) || val(b) - val(a));
+  /* Ranking by Penetration Index: leaves rank by PI (low volume last);
+     parent groups (e.g. funnel stages) stay ordered by impressions, since
+     ordering stages by PI would be exactly the cross-bucket comparison
+     the model forbids. */
+  const isPi = rankBy === 'pi';
+  const groupVal = isPi ? n => pvAggregate(n.rows, 'imps') : val;
+  const leafCmp = isPi ? (a, b) => piCompareNodes(a.rows, b.rows, sortDir) : (a, b) => (val(a) - val(b)) * sortDir;
+  nodes.sort(isLeaf ? leafCmp : (a, b) => unassignedLast(a, b) || groupVal(b) - groupVal(a));
   return nodes;
 }
 const pvDimValueLabel = (key, v) => key === 'creative' ? (offerLabel(v) || v) : v;
 
+/* Leaf Penetration Index cell: band-shaded, band name on hover, and
+   low-volume creatives muted with an LV tag instead of a band colour. */
+function pvPiCellHTML(rows) {
+  const info = piInfo(rows);
+  const lv = info.lowVolume && info.pi != null;
+  return `<td class="pv-td-val${lv ? ' pv-pi-lv' : ''}" title="${esc(info.band)}"${lv ? '' : pvHeatStyle('pi', info.pi)}>` +
+    `${piFmt(info.pi)}${lv ? '<span class="pv-pi-flag">LV</span>' : ''}</td>`;
+}
+const pvPiNote = () => pvState.metrics.includes('pi') ? `<div class="pv-pi-note">${PI_NOTE_HTML}</div>` : '';
+
 function pvBuildGroupedTableHTML(pool) {
   const metrics = pvState.metrics;
   const levels  = pvState.groupBy;
-  const rankBy  = PV_INVERSE_METRICS.includes(pvState.sortMetric) ? 'imps' : pvState.sortMetric;
+  const rankBy  = pvRankBy();
   const tree    = pvBuildTree(pool, levels, rankBy, pvState.sortDir);
   const labels  = levels.map(k => PV_DIMS[k]?.label || k);
 
@@ -10856,6 +11040,7 @@ function pvBuildGroupedTableHTML(pool) {
           <span class="pv-rank">${i+1}</span>${i===0 && nodes.length > 1 ?'<span class="pv-top-badge">Top</span>':''}${esc(pvDimValueLabel(n.key, n.value))}
         </td>
         ${metrics.map(k => {
+          if (k === 'pi') return pvPiCellHTML(n.rows);
           const v = pvAggregate(n.rows, k);
           return `<td class="pv-td-val"${pvHeatStyle(k, v, stats[k].min, stats[k].max)}>${pvFmt(k, v)}</td>`;
         }).join('')}
@@ -10935,7 +11120,7 @@ function renderPivotGrouped() {
     pvState.sortDir = -1;
   }
 
-  container.innerHTML = pvBuildGroupedTableHTML(pool);
+  container.innerHTML = pvPiNote() + pvBuildGroupedTableHTML(pool);
 
   container.querySelectorAll('th.sortable').forEach(th => {
     th.addEventListener('click', () => {
@@ -10984,13 +11169,13 @@ function renderPivot() {
     pvState.sortCol = '__total__'; pvState.sortDir = -1;
   }
   rowVals.sort((a, b) => {
-    const v = rv => pvState.sortCol === '__total__'
+    const v = rv => (pvState.sortCol === '__total__'
       ? pvAggregate(pool.filter(r => r[rowKey]===rv), pvState.sortMetric)
-      : pvAggregate(pool.filter(r => r[rowKey]===rv && r[colKey]===pvState.sortCol), pvState.sortMetric);
+      : pvAggregate(pool.filter(r => r[rowKey]===rv && r[colKey]===pvState.sortCol), pvState.sortMetric)) ?? -1;
     return (v(a) - v(b)) * pvState.sortDir;
   });
 
-  container.innerHTML = pvState.metrics.map(metric => pvBuildMetricTableHTML(metric, pool, rowKey, colKey, colVals, rowVals)).join('');
+  container.innerHTML = pvPiNote() + pvState.metrics.map(metric => pvBuildMetricTableHTML(metric, pool, rowKey, colKey, colVals, rowVals)).join('');
 
   container.querySelectorAll('th.sortable').forEach(th => {
     th.addEventListener('click', () => {
@@ -11069,8 +11254,8 @@ document.getElementById('pvPresetSite').addEventListener('click', () => {
   pvState.src = 'creatives';
   pvState.layout = 'grouped';
   pvState.groupBy = ['site', 'initiative', 'creative'];
-  pvState.metrics = ['gmLpv', 'gmOrd', 'mediaCost', 'imps'];
-  pvState.sortMetric = 'imps'; pvState.sortCol = '__total__'; pvState.sortDir = -1;
+  pvState.metrics = ['pi', 'gmLpv', 'gmOrd', 'mediaCost', 'imps'];
+  pvState.sortMetric = 'pi'; pvState.sortCol = '__total__'; pvState.sortDir = -1;
   pvState.collapsed = new Set();
   document.querySelectorAll('#pvSrcToggle button').forEach(b => b.classList.toggle('active', b.dataset.src === 'creatives'));
   renderPivot();
@@ -11121,7 +11306,7 @@ function pvExportGrouped() {
   const pool    = pvPool();
   const metrics = pvState.metrics;
   const levels  = pvState.groupBy;
-  const rankBy  = PV_INVERSE_METRICS.includes(pvState.sortMetric) ? 'imps' : pvState.sortMetric;
+  const rankBy  = pvRankBy();
   const labels  = levels.map(k => PV_DIMS[k]?.label || k);
 
   /* One column per level; a subtotal row fills its own level and leaves
@@ -11194,6 +11379,11 @@ const GLOSSARY_TERMS = [
     full:'Click-Through Rate',
     def:'How often users click after seeing an ad.',
     formula:'Clicks ÷ Impressions',
+  },
+  { term:'Penetration Index', cat:'metrics',
+    full:'Buy Flow Penetration Index',
+    def:'How far down the purchase flow users travelled after seeing a creative, indexed so 100 = the median creative in the same funnel stage (≥120 Top performer, 80–120 On-par, <80 Underperforming; under 5K impressions or 30 landing + order events = low volume, not banded). Ranks creatives in the Pivot tab and the One-Sheeter pivot page. Adapted version: uses the combined GM landing-page count because the pipeline has no intended-page (S1/S2) split yet, so the intent bonus is left out. Orders are only ~2% of the score, so it is a progression metric, not an order proxy. Never compare it across funnel stages.',
+    formula:'D = 1×n_lpv + 10×Orders + 0.5×residual clicks · DR = 1,000×D ÷ Impressions · PI = 100×DR ÷ stage median DR',
   },
   { term:'LPVR', cat:'metrics',
     full:'Landing Page Visit Rate',
