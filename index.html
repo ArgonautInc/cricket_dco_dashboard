@@ -1532,6 +1532,15 @@ svg { display: block; }
   margin-bottom: 10px;
 }
 .meth-callout b { color: var(--fg); }
+.meth-p { font-size: 12.5px; color: var(--fg2); line-height: 1.6; margin-bottom: 12px; }
+.pi-scale { display: flex; flex-wrap: wrap; gap: 10px; }
+.pi-scale > div { display: flex; align-items: baseline; gap: 10px; flex: 1 1 200px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; color: var(--fg2); }
+.pi-scale-num { font-family: var(--font-d); font-size: 20px; font-weight: 800; color: var(--fg); }
+.pi-steps, .pi-notes { padding-left: 20px; font-size: 12.5px; color: var(--fg2); line-height: 1.6; margin-bottom: 12px; }
+.pi-steps > li, .pi-notes > li { margin-bottom: 10px; }
+.pi-steps b, .pi-notes b { color: var(--fg); }
+.pi-bands td:first-child { white-space: nowrap; width: 150px; }
+.pi-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: 0; }
 .meth-def-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
 .meth-def-table th, .meth-def-table td {
   text-align: left;
@@ -1779,10 +1788,7 @@ svg { display: block; }
   <!-- ── Top tab bar (replaces sidebar nav) ── -->
   <div class="top-tabs">
     <button class="top-tab active" data-tab="overview">Overview</button>
-    <button class="top-tab" data-tab="analytics">Analytics</button>
     <button class="top-tab" data-tab="pivot">Pivot</button>
-    <button class="top-tab" data-tab="fatigue">Fatigue</button>
-    <button class="top-tab" data-tab="trends">Trends</button>
     <button class="top-tab" data-tab="creatives">Performance Data</button>
     <button class="top-tab" data-tab="glossary">Glossary</button>
     <button class="top-tab" data-tab="methodology">Methodology</button>
@@ -1823,6 +1829,10 @@ svg { display: block; }
             <input type="date" id="ovDateTo" class="cr-form-input" style="width:auto;padding:6px 10px;font-size:12px" title="Filter to on/before this date">
             <button class="btn-ghost btn-sm" id="ovDateRangeClear" style="padding:4px 10px">Reset</button>
           </div>
+          <span class="cr-refresh-status" id="anRefreshStatus"></span>
+          <button class="btn-ghost btn-sm" id="anRefreshDataBtn" title="Re-pull the latest delivery data from BigQuery">
+            <svg-icon name="refresh" size="13"></svg-icon> Refresh Data
+          </button>
           <button class="btn-ghost btn-sm" id="downloadOneSheeterBtn" onclick="generateOneSheet()" title="Download One-Sheeter" style="display:flex;align-items:center;gap:6px;padding:7px 14px;font-size:13px">
             <svg-icon name="print" size="14"></svg-icon> One-Sheeter
           </button>
@@ -1885,101 +1895,6 @@ svg { display: block; }
       </div>
     </div>
 
-    <div class="tab-panel" id="tab-analytics">
-      <div class="page-header">
-        <div>
-          <h1>Analytics</h1>
-        </div>
-        <div class="page-header-actions">
-          <button class="btn-primary btn-sm" id="anExportBtn">
-            <svg-icon name="download" size="13"></svg-icon> Download Excel
-          </button>
-        </div>
-      </div>
-
-      <!-- Filters -->
-      <div class="an-filter-row">
-        <div class="seg-tabs green" id="anMarketFilter">
-          <button class="active" data-mkt="all">All</button>
-          <button data-mkt="GM">GM</button>
-          <button data-mkt="USH">USH</button>
-        </div>
-        <div class="seg-tabs green" id="anQFilter">
-          <button class="active" data-q="Q1">Q1</button>
-          <button class="active" data-q="Q2">Q2</button>
-          <button class="active" data-q="Q3">Q3</button>
-          <button class="active" data-q="Q4">Q4</button>
-        </div>
-        <!-- Date range (hidden until day-level data loads) -->
-        <div id="anDateRangeGroup" style="display:none;align-items:center;gap:6px">
-          <input type="date" id="anDateFrom" class="cr-form-input" style="width:auto;padding:6px 10px;font-size:12px" title="Filter to on/after this date">
-          <span style="color:var(--muted);font-size:12px">to</span>
-          <input type="date" id="anDateTo" class="cr-form-input" style="width:auto;padding:6px 10px;font-size:12px" title="Filter to on/before this date">
-          <button class="btn-ghost btn-sm" id="anDateRangeClear" style="padding:4px 10px">Reset</button>
-        </div>
-        <select class="an-select" id="anStageFilter">
-          <option value="all">All Stages</option>
-        </select>
-        <!-- Creative Offer (hidden until version-level data loads) -->
-        <div id="anVersionGroup" style="display:none;align-items:center;gap:6px">
-          <select class="an-select" id="anVersionFilter" title="Filter to a single Creative Offer Name (rolls up every Flashtalking version under that offer). Narrowed by the Stage filter above.">
-            <option value="all">All Offers</option>
-          </select>
-        </div>
-        <div class="an-search">
-          <svg-icon name="search" size="13" color="var(--muted)"></svg-icon>
-          <input id="anSearch" type="text" placeholder="Search creative…"/>
-        </div>
-      </div>
-
-      <!-- Mini KPIs -->
-      <div class="mini-kpi-row" id="anKpiRow"></div>
-
-      <!-- Charts -->
-      <div class="chart-row" style="grid-template-columns:1fr 1fr;margin-bottom:16px">
-        <div class="chart-card">
-          <div class="chart-card-header">
-            <div>
-              <div class="chart-title">CTR by Funnel Stage</div>
-              <div class="chart-sub">Click-through rate comparison</div>
-            </div>
-          </div>
-          <div id="anCtrBar"></div>
-        </div>
-        <div class="chart-card">
-          <div class="chart-card-header">
-            <div>
-              <div class="chart-title">Impressions by Stage</div>
-              <div class="chart-sub">Volume distribution</div>
-            </div>
-          </div>
-          <div id="anImpsBar"></div>
-        </div>
-      </div>
-
-      <!-- Table toolbar -->
-      <div class="analytics-toolbar">
-        <div class="seg-tabs" id="anViewToggle">
-          <button class="active" data-view="stage">By Stage</button>
-          <button data-view="creative">By Creative</button>
-        </div>
-        <span id="anRowCount" style="font-size:12px;color:var(--muted)"></span>
-        <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
-          <span class="cr-refresh-status" id="anRefreshStatus"></span>
-          <button class="btn-ghost btn-sm" id="anRefreshDataBtn" title="Re-pull the latest delivery data from BigQuery">
-            <svg-icon name="refresh" size="13"></svg-icon> Refresh Data
-          </button>
-        </div>
-      </div>
-
-      <!-- Scrollable table -->
-      <div class="analytics-table-wrap">
-        <table class="data-table analytics-table">
-          <thead id="anThead"></thead>
-          <tbody id="anTbody"></tbody>
-        </table>
-      </div>
-    </div>
 
     <div class="tab-panel" id="tab-creatives">
       <div class="page-header">
@@ -2291,89 +2206,6 @@ svg { display: block; }
       </div>
     </div>
 
-    <div class="tab-panel" id="tab-trends">
-      <div class="page-header">
-        <div><h1>Trends</h1></div>
-        <div class="page-header-actions">
-          <div id="trGranToggle" style="display:none" class="seg-tabs">
-            <button class="active" data-gran="quarterly">Quarterly</button>
-            <button data-gran="daily">Daily</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="pv-controls">
-        <div class="pv-control-group">
-          <span class="pv-label">View</span>
-          <div class="seg-tabs green" id="trViewToggle" title="Compare KPIs on one chart, or split a single KPI into one line per Stage/Offer">
-            <button class="active" data-view="metric">By Metric</button>
-            <button data-view="stage">By Stage</button>
-            <button data-view="offer">By Offer</button>
-          </div>
-        </div>
-        <div class="pv-control-group">
-          <span class="pv-label">Quarter</span>
-          <div class="seg-tabs green" id="trQuarterFilter">
-            <button class="active" data-q="Q1">Q1</button>
-            <button class="active" data-q="Q2">Q2</button>
-            <button class="active" data-q="Q3">Q3</button>
-            <button class="active" data-q="Q4">Q4</button>
-          </div>
-        </div>
-        <div class="pv-control-group">
-          <span class="pv-label">Market</span>
-          <div class="seg-tabs green" id="trMktFilter">
-            <button class="active" data-mkt="all">All</button>
-            <button data-mkt="GM">GM</button>
-            <button data-mkt="USH">USH</button>
-          </div>
-        </div>
-        <div class="pv-control-group" id="trStageGroup">
-          <span class="pv-label">Stage</span>
-          <select class="an-select" id="trStageFilter">
-            <option value="all">All Stages</option>
-          </select>
-        </div>
-        <div class="pv-control-group" id="trOfferGroup" style="display:none">
-          <span class="pv-label">Offer</span>
-          <select class="an-select" id="trOfferFilter" title="Filter every series to a single Creative Offer Name. Narrowed by the Stage filter above.">
-            <option value="all">All Offers</option>
-          </select>
-        </div>
-        <div class="pv-control-group">
-          <span class="pv-label">Initiative</span>
-          <select class="an-select" data-attr-scope="tr" data-attr-kind="initiative" title="Initiative, from the Lookup Table"></select>
-        </div>
-        <div class="pv-control-group">
-          <span class="pv-label">Creative Type</span>
-          <select class="an-select" data-attr-scope="tr" data-attr-kind="creativeType" title="Creative Type, from the Lookup Table's Creative Name"></select>
-        </div>
-        <div class="pv-control-group" id="trDateRangeGroup" style="display:none;align-items:center;gap:6px">
-          <span class="pv-label">Date Range</span>
-          <input type="date" id="trDateFrom" class="cr-form-input" style="width:auto;padding:6px 10px;font-size:12px">
-          <span style="color:var(--muted);font-size:12px">to</span>
-          <input type="date" id="trDateTo" class="cr-form-input" style="width:auto;padding:6px 10px;font-size:12px">
-          <button class="btn-ghost btn-sm" id="trDateRangeClear" style="padding:4px 10px">Reset</button>
-        </div>
-        <div class="pv-control-group">
-          <span class="pv-label" id="trMetricLabel">Metric</span>
-          <div class="tr-metric-pills" id="trMetricPills"></div>
-        </div>
-      </div>
-
-      <div class="tr-chart-card">
-        <div id="trChartArea"></div>
-        <div class="tr-legend" id="trLegend"></div>
-      </div>
-      <div id="trTooltip" class="tr-tooltip"></div>
-      <div id="trResultBar" class="tr-result-bar"></div>
-
-      <div id="trDailyNotice" style="display:none" class="tr-daily-notice"></div>
-
-      <div class="analytics-table-wrap" style="margin-top:16px">
-        <table class="data-table analytics-table" id="trSummaryTable"></table>
-      </div>
-    </div>
 
     <div class="tab-panel" id="tab-pivot">
       <div class="page-header">
@@ -2464,86 +2296,6 @@ svg { display: block; }
       <div id="pvTablesContainer"></div>
     </div>
 
-    <div class="tab-panel" id="tab-fatigue">
-      <div class="page-header">
-        <div>
-          <h1>Creative Fatigue Monitor</h1>
-          <div class="page-header-sub">Detect creatives in decay before spend is wasted. Trend and step-change detection on daily delivery, decay curves against peers, and a prioritized refresh queue.</div>
-        </div>
-      </div>
-
-      <div class="fat-bar">
-        <span class="fat-bar-label">State</span>
-        <div class="fat-pills" id="fatStateFilter">
-          <button data-state="all">All</button>
-          <button class="active" data-state="flagged">All Flagged</button>
-          <button data-state="softening">Softening</button>
-          <button data-state="fatiguing">Fatiguing</button>
-          <button data-state="dead">Dead</button>
-        </div>
-        <span class="fat-bar-sep"></span>
-        <span class="fat-bar-label">Confidence</span>
-        <div class="fat-pills" id="fatConfidenceFilter">
-          <button data-conf="any">Any</button>
-          <button class="active" data-conf="medium">Medium+</button>
-          <button data-conf="high">High Only</button>
-        </div>
-        <span class="fat-bar-sep"></span>
-        <span class="fat-bar-label">Metric</span>
-        <div class="fat-pills" id="fatMetricToggle">
-          <button class="active" data-metric="ctr">CTR</button>
-          <button data-metric="cvr">CVR</button>
-        </div>
-      </div>
-
-      <div class="fat-filter-row">
-        <span class="fat-bar-label">Filter:</span>
-        <div class="an-search">
-          <svg-icon name="search" size="13" color="var(--muted)"></svg-icon>
-          <input id="fatSearch" type="text" placeholder="Creative…"/>
-        </div>
-        <select class="an-select" id="fatMktFilter">
-          <option value="all">All Markets</option>
-          <option value="GM">GM</option>
-          <option value="USH">USH</option>
-        </select>
-        <select class="an-select" id="fatQFilter">
-          <option value="all">All Quarters</option>
-          <option value="Q1">Q1</option>
-          <option value="Q2">Q2</option>
-          <option value="Q3">Q3</option>
-          <option value="Q4">Q4</option>
-        </select>
-        <select class="an-select" id="fatStageFilter"><option value="all">All Stages</option></select>
-        <select class="an-select" data-attr-scope="fat" data-attr-kind="initiative" title="Initiative, from the Lookup Table"></select>
-        <select class="an-select" data-attr-scope="fat" data-attr-kind="creativeType" title="Creative Type, from the Lookup Table's Creative Name"></select>
-        <span class="fat-result-count" id="fatResultCount"></span>
-      </div>
-
-      <div id="fatUploadNotice" style="display:none;font-size:12px;color:var(--muted);padding:32px 0;text-align:center"></div>
-
-      <div id="fatBody">
-        <div class="fat-note" id="fatEligibilityNote"></div>
-
-        <div class="fat-kpis" id="fatKpiRow"></div>
-
-        <div class="fat-layout">
-          <div class="fat-queue-card">
-            <div class="fat-queue-title" id="fatQueueTitle">Refresh Queue</div>
-            <div class="fat-queue-list" id="fatQueueList"></div>
-          </div>
-          <div class="fat-chart-card">
-            <div id="fatChartArea">
-              <div class="fat-empty-chart">← Select a creative to view its decay curve</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="fat-section-title">Top Fatiguing — Sparklines</div>
-        <div class="fat-sparkline-grid" id="fatSparklineGrid"></div>
-      </div>
-      <div id="fatTooltip" class="tr-tooltip"></div>
-    </div>
 
     <div class="tab-panel" id="tab-glossary">
       <div class="page-header">
@@ -2582,18 +2334,82 @@ svg { display: block; }
       <div class="page-header">
         <div>
           <h1>Methodology</h1>
-          <div class="page-header-sub">How every metric and derived score on the Performance Data tab is calculated.</div>
+          <div class="page-header-sub">How the metrics, rankings and scores in this dashboard are calculated.</div>
         </div>
       </div>
       <div class="ref-layout">
-        <div class="ref-nav">
-          <div class="ref-nav-label">Jump to section</div>
-          <a class="ref-nav-link" href="#meth-metrics">Metric Formulas</a>
-          <a class="ref-nav-link" href="#meth-composite">Composite Score</a>
-          <a class="ref-nav-link" href="#meth-groups">Benchmark &amp; Peer Groups</a>
-          <a class="ref-nav-link" href="#meth-nulls">Null Handling</a>
-        </div>
         <div class="ref-content">
+
+          <div class="meth-section" id="meth-pi">
+            <h2>Buy Flow Penetration Index</h2>
+            <div class="meth-section-desc">The score used to rank creatives in the Pivot tab and on the One-Sheeter's delivery pivot.</div>
+
+            <div class="meth-card">
+              <h3>What it tells you</h3>
+              <p class="meth-p">One number per creative that answers: <b>after people saw this ad, how far into the buying journey did they go, compared with other ads shown to the same audience?</b></p>
+              <div class="pi-scale">
+                <div><span class="pi-scale-num">100</span><span>Typical for that audience</span></div>
+                <div><span class="pi-scale-num">150</span><span>People went 50% deeper than typical</span></div>
+                <div><span class="pi-scale-num">70</span><span>People went 30% less deep than typical</span></div>
+              </div>
+            </div>
+
+            <div class="meth-card">
+              <h3>How it's calculated</h3>
+              <ol class="pi-steps">
+                <li><b>Count where people ended up.</b> Each person counts once, at the deepest step they reached, so someone who visited the site and then ordered isn't counted twice. Deeper steps earn more points:
+                  <table class="meth-def-table" style="margin:10px 0 4px;max-width:520px">
+                    <thead><tr><th>Deepest step reached</th><th>Points</th></tr></thead>
+                    <tbody>
+                      <tr><td>Clicked, but didn't reach the site</td><td>0.5</td></tr>
+                      <tr><td>Landed on Cricket's site</td><td>1</td></tr>
+                      <tr><td>Placed an order</td><td>10</td></tr>
+                    </tbody>
+                  </table>
+                </li>
+                <li><b>Adjust for delivery.</b> Points are divided by impressions (per 1,000), so an ad doesn't score well just because it was served more often.</li>
+                <li><b>Compare like with like.</b> The result is compared with the typical (median) creative in the <b>same funnel stage</b>, and scaled so typical = 100.</li>
+              </ol>
+              <div class="formula-block">Index = 100 × <span class="fw">(this creative's points per 1,000 impressions)</span><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;÷ <span class="fw">(typical points per 1,000 impressions in its funnel stage)</span></div>
+            </div>
+
+            <div class="meth-card">
+              <h3>Example</h3>
+              <p class="meth-p">A Mid Funnel creative is served 1,000,000 times. 4,000 people land on the site and 20 of them place an order.</p>
+              <table class="meth-def-table" style="max-width:620px">
+                <tbody>
+                  <tr><td>Landed, didn't order</td><td>3,980 × 1 pt = 3,980</td></tr>
+                  <tr><td>Ordered</td><td>20 × 10 pts = 200</td></tr>
+                  <tr><td>Points per 1,000 impressions</td><td>4,180 ÷ 1,000 = 4.18</td></tr>
+                  <tr><td>Typical Mid Funnel creative</td><td>3.50 per 1,000</td></tr>
+                  <tr><td><b>Penetration Index</b></td><td><b>100 × 4.18 ÷ 3.50 = 119 → On par</b>, just short of Top performer</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="meth-card">
+              <h3>Performance bands</h3>
+              <table class="meth-def-table pi-bands" style="max-width:620px">
+                <thead><tr><th>Index</th><th>Band</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pi-dot" style="background:hsl(120,55%,42%)"></span>120 and above</td><td>Top performer</td></tr>
+                  <tr><td><span class="pi-dot" style="background:hsl(45,85%,50%)"></span>80 – 119</td><td>On par</td></tr>
+                  <tr><td><span class="pi-dot" style="background:hsl(0,65%,52%)"></span>Below 80</td><td>Underperforming</td></tr>
+                  <tr><td><span class="pi-dot" style="background:var(--border-s)"></span>LV</td><td>Low volume (under 5,000 impressions or under 30 site visits + orders). Shown, but not banded and ranked last, since a few lucky visits can swing a small creative's score.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="meth-card">
+              <h3>Reading it well</h3>
+              <ul class="pi-notes">
+                <li><b>Compare within a funnel stage, not across stages.</b> People already close to buying (e.g. Cart Abandoners) go deeper no matter which ad they see, so a Cart Abandoner score of 120 and a Prospecting score of 120 aren't the same thing.</li>
+                <li><b>It measures journey depth, not sales.</b> Site visits far outnumber orders, so orders are a small share of the score. Read it next to Orders and CPO, not instead of them.</li>
+                <li><b>It shows association, not cause.</b> It tells you where people went after seeing an ad, not proof that the ad alone drove them there.</li>
+              </ul>
+              <div class="meth-callout"><b>Current measurement:</b> today, the "landed on site" step uses Cricket's sitewide landing tag, so the score can't yet tell whether people reached the specific page each ad was built to promote. It also can't yet count cart or checkout steps. As page-level and cart/checkout tags are added to reporting, the index will give extra credit to ads that send people to the right page and further down the funnel.</div>
+            </div>
+          </div>
 
           <div class="meth-section" id="meth-metrics">
             <h2>Metric Formulas</h2>
@@ -3040,7 +2856,6 @@ async function loadBigQueryData() {
 
     // Re-render if dashboard is already visible
     if (typeof renderOverview  === 'function') renderOverview();
-    if (typeof renderAnalytics === 'function') renderAnalytics();
 
   } catch(e) {
     console.warn('BigQuery load failed, using static data:', e);
@@ -3146,7 +2961,6 @@ async function tryLoadStageCreativeDailyData() {
      Analytics/Pivot/Creatives Library simply stay hidden (same graceful
      fallback as Trends' "Daily view unavailable" case). */
   anDailyFailed = true;
-  if (activeTab === 'fatigue' && typeof renderFatigueMonitor === 'function') renderFatigueMonitor();
 }
 
 /* Raw-count aggregator — sums first, divides once, matching the
@@ -3260,10 +3074,8 @@ function onStageCreativeDailyLoaded() {
     from.max = to.max = days[days.length - 1];
   });
   if (typeof renderOverview  === 'function') renderOverview();
-  if (typeof renderAnalytics === 'function') renderAnalytics();
   if (typeof renderPivot     === 'function') renderPivot();
   if (typeof renderCreatives === 'function') renderCreatives();
-  if (activeTab === 'fatigue' && typeof renderFatigueMonitor === 'function') renderFatigueMonitor();
 }
 
 /* ── Cloud Storage delivery-report fallback ──────────────────
@@ -3660,7 +3472,6 @@ function applyManualPerformanceData() {
     }
   });
   if (typeof renderOverview  === 'function') renderOverview();
-  if (typeof renderAnalytics === 'function') renderAnalytics();
 }
 
 /* Derives avatar initials from a display name, falling back to the first
@@ -3815,10 +3626,7 @@ loadIdentity();
 /* ── Tab titles ──────────────────────────────────────────── */
 const TAB_TITLES = {
   overview:    'Overview',
-  analytics:   'Analytics',
   pivot:       'Pivot Analysis',
-  fatigue:     'Creative Fatigue Monitor',
-  trends:      'Trends',
   creatives:   'Performance Data',
   glossary:    'Glossary',
   methodology: 'Methodology',
@@ -5292,7 +5100,6 @@ async function autoLoadCloudOfferMap() {
     OFFER_MAP = map;
     localStorage.setItem(OFFER_MAP_KEY, JSON.stringify(OFFER_MAP));
     updateOfferMapChip();
-    if (typeof renderAnalytics === 'function') renderAnalytics();
     perFile.filter(f => !f.matchedColumns).forEach(f =>
       console.warn(`Offer map: couldn't find "FT Version Name"/"Creative Offer Name" columns in ${f.name} — used a positional guess, got ${f.rowCount} entries.`));
   } catch (e) {
@@ -5300,337 +5107,10 @@ async function autoLoadCloudOfferMap() {
   }
 }
 
-/* ── Filter state ────────────────────────────────────────── */
-const anState = { qs:[...ALL_QS], mkt:'all', stage:'all', offer:'all', view:'stage', search:'', dateFrom:null, dateTo:null, sortCol:'imps', sortDir:-1 };
-
-// Analytics' offer filter — collapses the 500+-version picker down to one
-// Creative Offer Name per option (there are far fewer offers than
-// versions), and cascades from the Stage filter: only offers that actually
-// ran in the currently-selected stage/quarter/market are listed.
-function anPopulateOfferFilter() {
-  const sel = document.getElementById('anVersionFilter');
-  if (!sel || !vfLoaded) return;
-  const offers = new Set();
-  VF_STAGES.forEach(r => {
-    if (!anState.qs.includes(r.q)) return;
-    if (anState.mkt   !== 'all' && r.mkt   !== anState.mkt)   return;
-    if (anState.stage !== 'all' && r.stage !== anState.stage) return;
-    if (r.creative) offers.add(r.creative);
-  });
-  const sorted = [...offers].sort((a, b) => offerLabel(a).localeCompare(offerLabel(b)));
-  const sig = ['anOffer', anState.qs.join('+'), anState.mkt, anState.stage, anState.offer, sorted.length].join('|');
-  if (anPopulateOfferFilter._sig === sig) return;
-  anPopulateOfferFilter._sig = sig;
-  const keep = sorted.includes(anState.offer) ? anState.offer : 'all';
-  sel.innerHTML = '<option value="all">All Offers</option>'
-    + sorted.map(o => `<option value="${esc(o)}"${o===keep?' selected':''}>${esc(offerLabel(o))}</option>`).join('');
-  anState.offer = keep;
-}
-
-/* Rebuilds the stage dropdown from the real distinct (canonicalized)
-   stage values across all quarters, rather than a hand-typed static
-   list — mirrors crPopulateStageFilter() on the Creatives tab. */
-// Cascades from Market/Quarter — see crPopulateStageFilter()'s comment.
-function anPopulateStageFilter() {
-  const sel = document.getElementById('anStageFilter');
-  if (!sel) return;
-  const scoped = AN_STAGES.filter(r =>
-    anState.qs.includes(r.q) && (anState.mkt === 'all' || r.mkt === anState.mkt)
-  );
-  const stages = [...new Set(scoped.map(r => r.stage).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
-  const keep = stages.includes(anState.stage) ? anState.stage : 'all';
-  sel.innerHTML = '<option value="all">All Stages</option>'
-    + stages.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-  sel.value = keep;
-  anState.stage = keep;
-}
-
-function anFilter(rows) {
-  return rows.filter(r =>
-    anState.qs.includes(r.q) &&
-    (anState.mkt  === 'all' || r.mkt  === anState.mkt)  &&
-    (anState.stage === 'all' || r.stage === anState.stage) &&
-    (!anState.search || (r.creative || r.stage || '').toLowerCase().includes(anState.search.toLowerCase()))
-  );
-}
-
-/* ── Aggregate KPIs across a row set ────────────────────── */
-function anAgg(rows) {
-  return rows.reduce((a,r) => ({
-    imps:   a.imps   + r.imps,
-    clicks: a.clicks + r.clicks,
-    gmOrd:  a.gmOrd  + r.gmOrd,
-    hmOrd:  a.hmOrd  + (r.hmOrd||0),
-    spend:  a.spend  + (r.spend||0),
-  }), {imps:0, clicks:0, gmOrd:0, hmOrd:0, spend:0});
-}
-
 /* ── Number formatters ───────────────────────────────────── */
 const fmtM  = v => v >= 1e6 ? (v/1e6).toFixed(1)+'M' : v >= 1e3 ? (v/1e3).toFixed(0)+'K' : v;
 const fmtPct = v => (v*100).toFixed(3)+'%';
 const fmtN   = v => v == null ? '—' : Number(v).toLocaleString();
-
-/* ── Mini KPI tiles ─────────────────────────────────────── */
-function renderAnKpis(rows) {
-  const agg = anAgg(rows);
-  const ctr   = agg.clicks / (agg.imps || 1);
-  const lpvr  = rows.reduce((a,r)=>a + r.imps*(r.gmLpvr||0),0) / (agg.imps||1);
-  const cpc   = agg.clicks ? agg.spend / agg.clicks : 0;
-  const showSpend = agg.spend > 0;
-
-  const tiles = [
-    { label:'Total Impressions', val: fmtM(agg.imps),                              icon:'bar-chart-2',  color:'var(--accent)' },
-    { label:'Avg CTR',           val: fmtPct(ctr),                                  icon:'mouse-pointer', color:'var(--blue)' },
-    { label:'GM Orders',         val: fmtN(agg.gmOrd),                              icon:'shopping-cart', color:'var(--purple)' },
-    { label:'Avg GM LPVR',       val: (lpvr*100).toFixed(2)+'%',                    icon:'trending-up',  color:'var(--orange)' },
-    { label:'Total Spend',       val: showSpend ? FMT.dollar(agg.spend) : '—',      icon:'dollar',       color:'var(--accent)' },
-    { label:'Avg CPC',           val: showSpend ? '$'+cpc.toFixed(2) : '—',         icon:'dollar',       color:'var(--blue)' },
-  ];
-  document.getElementById('anKpiRow').innerHTML = tiles.map(t => `
-    <div class="mini-kpi">
-      <div class="mini-kpi-icon" style="color:${t.color}">
-        <svg-icon name="${t.icon}" size="18" color="${t.color}"></svg-icon>
-      </div>
-      <div>
-        <div class="mini-kpi-label">${t.label}</div>
-        <div class="mini-kpi-val">${t.val}</div>
-      </div>
-    </div>`).join('');
-}
-
-/* ── Horizontal bar SVG ──────────────────────────────────── */
-function svgHBar(data, color='#5BC500') {
-  if (!data.length) return '<p style="color:var(--muted);font-size:12px;padding:8px 0">No data</p>';
-  const BAR_H = 22, GAP = 10, LABEL_W = 160, NUM_W = 60;
-  const W = 380;
-  const max = Math.max(...data.map(d=>d.v)) * 1.05 || 1;
-  const h = data.length * (BAR_H + GAP) + 8;
-  const bars = data.map((d,i) => {
-    const y  = i * (BAR_H + GAP) + 4;
-    const bw = ((d.v / max) * (W - LABEL_W - NUM_W - 8)).toFixed(1);
-    const lbl= String(d.label).length > 22 ? String(d.label).slice(0,21)+'…' : d.label;
-    return `<text x="0" y="${y+BAR_H*.72}" font-size="11" fill="var(--fg2)">${lbl}</text>
-    <rect x="${LABEL_W}" y="${y}" width="${bw}" height="${BAR_H}" rx="5" fill="${d.c||color}" opacity=".88"/>
-    <text x="${LABEL_W + parseFloat(bw) + 5}" y="${y+BAR_H*.72}" font-size="11" fill="var(--muted)">${d.vLabel}</text>`;
-  }).join('');
-  return `<svg viewBox="0 0 ${W} ${h}" class="hbar-svg" style="width:100%;height:${h}px;display:block;overflow:visible">${bars}</svg>`;
-}
-
-/* ── Charts ──────────────────────────────────────────────── */
-function renderAnCharts(stages) {
-  /* Rows arrive one per quarter × market × stage, so roll them up by stage
-     name first — otherwise the same stage repeats once per quarter. CTR is
-     recomputed from the summed clicks/imps rather than averaged. */
-  const byStage = {};
-  stages.forEach(r => {
-    if (!byStage[r.stage]) byStage[r.stage] = { stage:r.stage, imps:0, clicks:0 };
-    byStage[r.stage].imps   += r.imps;
-    byStage[r.stage].clicks += r.clicks;
-  });
-  const merged = Object.values(byStage).map(s => ({ ...s, ctr: s.clicks / (s.imps || 1) }));
-
-  // CTR / Imps charts — all stages in the current filter, sorted by impressions
-  const sorted = merged.sort((a,b)=>b.imps-a.imps);
-  document.getElementById('anCtrBar').innerHTML = svgHBar(
-    sorted.map(r=>({ label:r.stage.replace(/^\d+ - /,''), v:r.ctr, vLabel:fmtPct(r.ctr), c:'var(--accent)' })),
-    'var(--accent)'
-  );
-  // Imps chart
-  document.getElementById('anImpsBar').innerHTML = svgHBar(
-    sorted.map(r=>({ label:r.stage.replace(/^\d+ - /,''), v:r.imps, vLabel:fmtM(r.imps), c:'var(--blue)' })),
-    'var(--blue)'
-  );
-}
-
-/* ── Stage table ─────────────────────────────────────────── */
-/* 'reach' (Unique IDs) isn't a field BigQuery/the static data returns
-   directly — it's the exact inverse of the already-stored Freq ratio
-   (Freq = Impressions ÷ Unique IDs), derived once by withReach() below so
-   Impressions/Unique IDs/Freq all sit side by side and Freq is checkable
-   by hand. */
-const STAGE_COLS = [
-  {key:'q',      label:'Qtr',      fmt:v=>`<span class="data-badge ${v.toLowerCase()}">${v}</span>`},
-  {key:'mkt',    label:'Market',   fmt:v=>`<span class="data-badge ${v.toLowerCase()}">${v}</span>`},
-  {key:'stage',  label:'Stage',    fmt:v=>v},
-  {key:'imps',   label:'Imps',     fmt:fmtN},
-  {key:'reach',  label:'Unique IDs', fmt:fmtN},
-  {key:'freq',   label:'Freq',     fmt:v=>v.toFixed(2)},
-  {key:'clicks', label:'Clicks',   fmt:fmtN},
-  {key:'ctr',    label:'CTR',      fmt:fmtPct},
-  {key:'gmOrd',  label:'GM Ord',   fmt:fmtN},
-  {key:'hmOrd',  label:'HM Ord',   fmt:fmtN},
-  {key:'gmLpvr', label:'GM LPVR',  fmt:fmtPct},
-  {key:'hmLpvr', label:'HM LPVR',  fmt:fmtPct},
-  {key:'gmTdor', label:'GM TDOR',  fmt:v=>(v*100).toFixed(4)+'%'},
-  {key:'hmTdor', label:'HM TDOR',  fmt:v=>(v*100).toFixed(4)+'%'},
-  {key:'gmCvr',  label:'GM CVR',   fmt:v=>{ const p=(v*100).toFixed(3)+'%'; return v>1?`<span class="cvr-high">${p}</span>`:v>.05?`<span class="cvr-med">${p}</span>`:p; }},
-  {key:'hmCvr',  label:'HM CVR',   fmt:fmtPct},
-  {key:'spend',  label:'Spend',    fmt:v=>v>0 ? FMT.dollar(v) : '—'},
-  {key:'cpc',    label:'CPC',      fmt:v=>v>0 ? '$'+v.toFixed(2) : '—'},
-];
-
-const CREATIVE_COLS = [
-  {key:'q',       label:'Qtr',    fmt:v=>`<span class="data-badge ${v.toLowerCase()}">${v}</span>`},
-  {key:'mkt',     label:'Market', fmt:v=>`<span class="data-badge ${v.toLowerCase()}">${v}</span>`},
-  {key:'stage',   label:'Stage',  fmt:v=>v},
-  {key:'creative',label:'Creative',fmt:v=>`<div class="creative-name-cell" title="${v}">${offerLabel(v)}</div>`},
-  {key:'imps',    label:'Imps',   fmt:fmtN},
-  {key:'clicks',  label:'Clicks', fmt:fmtN},
-  {key:'ctr',     label:'CTR',    fmt:fmtPct},
-  {key:'gmOrd',   label:'GM Ord', fmt:fmtN},
-  {key:'gmLpvr',  label:'GM LPVR',fmt:fmtPct},
-  {key:'gmCvr',   label:'GM CVR', fmt:v=>{ const p=(v*100).toFixed(3)+'%'; return v>1?`<span class="cvr-high">${p}</span>`:v>.05?`<span class="cvr-med">${p}</span>`:p; }},
-  {key:'spend',   label:'Spend',  fmt:v=>v>0 ? FMT.dollar(v) : '—'},
-  {key:'cpc',     label:'CPC',    fmt:v=>v>0 ? '$'+v.toFixed(2) : '—'},
-];
-
-/* Derives Unique IDs (reach) from the already-stored imps/freq — the
-   exact inverse of Freq = Impressions ÷ Unique IDs — so the table can
-   show the actual count feeding the ratio, not just the ratio itself. */
-function withReach(rows) {
-  return rows.map(r => ({ ...r, reach: r.freq ? Math.round(r.imps / r.freq) : r.imps }));
-}
-
-function renderAnTable(rows, cols) {
-  const sorted = [...rows].sort((a,b)=>(a[anState.sortCol]>b[anState.sortCol]?1:-1)*anState.sortDir);
-  const thead = document.getElementById('anThead');
-  const tbody = document.getElementById('anTbody');
-  thead.innerHTML = `<tr>${cols.map(c=>`<th data-col="${c.key}" class="${c.key===anState.sortCol?(anState.sortDir===1?'sort-asc':'sort-desc'):''}">${c.label}</th>`).join('')}</tr>`;
-  tbody.innerHTML = sorted.map(r=>`<tr>${cols.map(c=>`<td>${c.fmt(r[c.key]??0)}</td>`).join('')}</tr>`).join('') ||
-    `<tr><td colspan="${cols.length}" style="text-align:center;padding:32px;color:var(--muted)">No data matches current filters</td></tr>`;
-  document.getElementById('anRowCount').textContent = `${sorted.length} row${sorted.length!==1?'s':''}`;
-  // Sort click handlers
-  thead.querySelectorAll('th').forEach(th=>{
-    th.addEventListener('click',()=>{
-      const col = th.dataset.col;
-      if (anState.sortCol === col) anState.sortDir *= -1;
-      else { anState.sortCol = col; anState.sortDir = -1; }
-      renderAnalytics();
-    });
-  });
-}
-
-/* Stage- and creative-shaped pools for the current filter state. With an
-   offer selected these come from that offer's raw rows (every version
-   rolled into one Creative Offer Name) aggregated by the same helpers the
-   BigQuery loaders use, so both tables, the KPI tiles, the charts and the
-   export all see the familiar shapes and need no special casing. Without
-   one, the existing date-windowed pools are untouched.
-
-   Note: day-level rows in VF_DAILY are keyed per exact version string, not
-   per offer, so a date-range window can't narrow an offer selection the
-   way it narrows a single-version one — same graceful "ignore what can't
-   be filtered" fallback used elsewhere for missing day-level data. */
-function anPools() {
-  if (anState.offer !== 'all' && vfLoaded) {
-    const raw = VF_STAGES.filter(r => r.creative === anState.offer);
-    return {
-      stageRows:    withReach(aggStageRawRows(raw)),
-      creativeRows: aggCreativeRawRows(raw),
-    };
-  }
-  return {
-    stageRows:    withReach(effectiveStageRows(anState.dateFrom, anState.dateTo)),
-    creativeRows: effectiveCreativeRows(anState.dateFrom, anState.dateTo),
-  };
-}
-
-/* ── Top-level render ────────────────────────────────────── */
-function renderAnalytics() {
-  anPopulateStageFilter();
-  const isCreative = anState.view === 'creative';
-  if (vfLoaded) anPopulateOfferFilter();
-
-  const { stageRows, creativeRows } = anPools();
-  const pool  = isCreative ? creativeRows : stageRows;
-  const rows  = anFilter(pool);
-  renderAnKpis(anFilter(stageRows));     // KPIs always from stage data
-  renderAnCharts(anFilter(stageRows));   // Charts always from stage data
-  renderAnTable(rows, isCreative ? CREATIVE_COLS : STAGE_COLS);
-}
-
-/* ── XLSX export (two sheets: By Stage + By Creative) ─────── */
-function exportAnXlsx() {
-  const q   = anState.qs.length === ALL_QS.length ? 'All' : anState.qs.join('-');
-  const mkt = anState.mkt !== 'all' ? anState.mkt : 'All';
-  const ver = anState.offer !== 'all'
-    ? '_' + String(offerLabel(anState.offer)).replace(/[^\w.-]+/g, '-')
-    : '';
-
-  function sheetFromData(cols, rows) {
-    const data = [cols.map(c => c.label)].concat(
-      rows.map(r => cols.map(c => r[c.key] ?? 0))
-    );
-    return XLSX.utils.aoa_to_sheet(data);
-  }
-
-  const { stageRows, creativeRows } = anPools();
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheetFromData(STAGE_COLS,    anFilter(stageRows)),    'By Stage');
-  XLSX.utils.book_append_sheet(wb, sheetFromData(CREATIVE_COLS, anFilter(creativeRows)), 'By Creative');
-
-  const filename = `CRKT_Analytics_${q}_${mkt}${ver}_${new Date().toISOString().slice(0,10)}.xlsx`;
-  XLSX.writeFile(wb, filename);
-}
-
-/* ── Wire controls ───────────────────────────────────────── */
-document.getElementById('anExportBtn').addEventListener('click', exportAnXlsx);
-
-document.getElementById('anMarketFilter').addEventListener('click', e => {
-  const btn = e.target.closest('[data-mkt]');
-  if (!btn) return;
-  anState.mkt = btn.dataset.mkt;
-  document.querySelectorAll('#anMarketFilter button').forEach(b=>b.classList.toggle('active', b===btn));
-  renderAnalytics();
-});
-
-document.getElementById('anQFilter').addEventListener('click', e => {
-  const btn = e.target.closest('[data-q]');
-  if (!btn) return;
-  const next = toggleQuarter(anState.qs, btn.dataset.q);
-  if (!next) return; // can't deselect the last remaining quarter
-  anState.qs = next;
-  btn.classList.toggle('active', anState.qs.includes(btn.dataset.q));
-  renderAnalytics();
-});
-document.getElementById('anVersionFilter').addEventListener('change', e => {
-  anState.offer = e.target.value;
-  renderAnalytics();
-});
-document.getElementById('anDateFrom').addEventListener('change', e => {
-  anState.dateFrom = e.target.value || null;
-  renderAnalytics();
-});
-document.getElementById('anDateTo').addEventListener('change', e => {
-  anState.dateTo = e.target.value || null;
-  renderAnalytics();
-});
-document.getElementById('anDateRangeClear').addEventListener('click', () => {
-  anState.dateFrom = anState.dateTo = null;
-  document.getElementById('anDateFrom').value = '';
-  document.getElementById('anDateTo').value   = '';
-  renderAnalytics();
-});
-
-document.getElementById('anStageFilter').addEventListener('change', e => {
-  anState.stage = e.target.value;
-  renderAnalytics();
-});
-
-document.getElementById('anSearch').addEventListener('input', e => {
-  anState.search = e.target.value;
-  renderAnalytics();
-});
-
-document.getElementById('anViewToggle').addEventListener('click', e => {
-  const btn = e.target.closest('[data-view]');
-  if (!btn) return;
-  anState.view = btn.dataset.view;
-  document.querySelectorAll('#anViewToggle button').forEach(b=>b.classList.toggle('active', b===btn));
-  anState.sortCol = 'imps'; anState.sortDir = -1;
-  renderAnalytics();
-});
 
 /* ═══════════════════════════════════════════════════════════
      MODULE 5 · CREATIVES TAB
@@ -6300,22 +5780,10 @@ function vfPopulateSelect(id, current, qs, mkt) {
   sel.innerHTML = html;
 }
 
-/* Reveals the version dropdowns once version-level rows are in hand — the
-   same graceful-hide pattern the date-range pickers use — and re-renders
-   the two tabs that have one. */
-function vfSyncControls() {
-  /* trOfferGroup's visibility also depends on trState.view (hidden in
-     "By Offer" mode, since Offer is the grouping dimension there rather
-     than a narrowing filter) — trSyncViewControls() owns that logic and
-     re-applies it on every renderTrends() call below. */
-  ['anVersionGroup'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = vfLoaded ? 'flex' : 'none';
-  });
-  if (!vfLoaded) return;
-  if (typeof renderAnalytics === 'function') renderAnalytics();
-  if (typeof renderTrends    === 'function') renderTrends();
-}
+/* The version dropdowns lived on the retired Analytics and Trends tabs, so
+   nothing needs revealing or re-rendering once version rows load. Kept as
+   the hook the version loader calls. */
+function vfSyncControls() {}
 
 async function cfFetchImages() {
   const out = [];
@@ -7450,7 +6918,6 @@ document.getElementById('crSortDirToggle').addEventListener('click', () => {
 
 const _prevTabSwitch = window.__onTabSwitch;
 window.__onTabSwitch = tab => {
-  if (tab === 'analytics')  renderAnalytics();
   if (tab === 'creatives')  renderCreatives();
   if (typeof _prevTabSwitch === 'function') _prevTabSwitch(tab);
 };
@@ -8048,525 +7515,6 @@ async function alSignLinkedCfAssets() {
   await alSignVisible(ids);
 }
 
-/* ═══════════════════════════════════════════════════════════
-   Creative Fatigue Monitor — decay detection over day-level BigQuery
-   delivery (AN_DAILY_CREATIVE_RAW). See specs/fatigue-monitor.md for the
-   confirmed methodology.
-
-   Unit of analysis: Market × Stage × Creative Offer Name — one DCO
-   creative serving into one segment — with its full day-level history
-   kept (not summed away) so a decay curve can be built.
-
-   Two complementary detectors, combined:
-   - OLS linear regression of the daily metric (CTR or GM CVR) against day
-     index, for GRADUAL decline — with a t-test on the slope for
-     statistical significance, using a standard t-table (df 1–30, normal
-     approximation beyond that).
-   - CUSUM changepoint detection, for SUDDEN step-changes a straight
-     trend line would blur into a shallow, unremarkable slope. Noise (σ)
-     is estimated from consecutive day-to-day differences (a robust
-     median-absolute-deviation estimator), NOT from the whole series —
-     using whole-series variance would be inflated by the very shift
-     being detected, making the detector blind to real cliffs (caught
-     and fixed during testing: see spec).
-   - A CUSUM-proposed changepoint is only trusted if a two-segment
-     step model actually fits the data meaningfully better than the
-     single OLS line (residual sum of squares below 70% of the line's)
-     — otherwise a smooth, continuous decline gets mislabeled as a
-     sudden "shift" partway through its own gradual slope (also caught
-     during testing).
-   ═══════════════════════════════════════════════════════════ */
-
-/* Confirmed with Emily */
-const FAT_MIN_DAYS = 7,  FAT_MIN_IMPS = 25000;             // eligibility bar
-const FAT_HIGH_CONF_MIN_DAYS = 14, FAT_HIGH_CONF_MIN_IMPS = 50000; // Confidence Tier bar
-const FAT_THRESH = { softening: -0.10, fatiguing: -0.20, dead: -0.40 }; // decline cutoffs
-const FAT_MIN_PEERS = 3;   // fewer eligible peers than this → no P50/P25 reference lines
-
-const FAT_T_TABLE = { 1:12.71,2:4.303,3:3.182,4:2.776,5:2.571,6:2.447,7:2.365,8:2.306,9:2.262,10:2.228,
-  11:2.201,12:2.179,13:2.160,14:2.145,15:2.131,16:2.120,17:2.110,18:2.101,19:2.093,20:2.086,
-  21:2.080,22:2.074,23:2.069,24:2.064,25:2.060,26:2.056,27:2.052,28:2.048,29:2.045,30:2.042 };
-function fatTCritical(df) { if (df < 1) return 12.71; if (df > 30) return 1.96; return FAT_T_TABLE[df]; }
-
-const fatState = {
-  state:'flagged', confidence:'medium', metric:'ctr', selectedKey:null,
-  search:'', mkt:'all', q:'all', stage:'all', initiative:'all', creativeType:'all',
-};
-
-/* CVR here is GM orders ÷ clicks — the same GM CVR the rest of the
-   dashboard reports. */
-function fatMetricValue(d, metric) {
-  if (metric === 'ctr') return d.imps > 0 ? d.clicks / d.imps : null;
-  return d.clicks > 0 ? d.orders / d.clicks : null;
-}
-function fatFmtMetric(v) {
-  if (v == null || !isFinite(v)) return '—';
-  return (v * 100).toFixed(fatState.metric === 'ctr' ? 3 : 2) + '%';
-}
-
-/* Everything except the State/Confidence pills — those act on the
-   analysis result, not on which rows get analyzed. */
-function fatFilteredRows() {
-  const term = fatState.search.trim().toLowerCase();
-  return AN_DAILY_CREATIVE_RAW.filter(r =>
-    (fatState.mkt === 'all'   || r.mkt   === fatState.mkt) &&
-    (fatState.q === 'all'     || r.q     === fatState.q) &&
-    (fatState.stage === 'all' || r.stage === fatState.stage) &&
-    attrRowMatches(fatState, r) &&
-    (!term || r.creative.toLowerCase().includes(term) || offerLabel(r.creative).toLowerCase().includes(term))
-  );
-}
-
-function fatGroupByExecution(rows) {
-  const groups = new Map();
-  rows.forEach(r => {
-    const key = `${r.mkt}|${r.stage}|${r.creative}`;
-    if (!groups.has(key)) groups.set(key, { key, mkt:r.mkt, stage:r.stage, creative:r.creative, rows:[] });
-    groups.get(key).rows.push(r);
-  });
-  return [...groups.values()];
-}
-function fatBuildSeries(rows) {
-  const byDate = new Map();
-  rows.forEach(r => {
-    if (!r.day) return;
-    if (!byDate.has(r.day)) byDate.set(r.day, { date:r.day, imps:0, clicks:0, orders:0 });
-    const d = byDate.get(r.day);
-    d.imps += r.imps; d.clicks += r.clicks; d.orders += r.gmOrdCount;
-  });
-  return [...byDate.values()].sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-}
-
-function fatOls(xs, ys) {
-  const n = xs.length;
-  const xbar = xs.reduce((a,b)=>a+b,0)/n, ybar = ys.reduce((a,b)=>a+b,0)/n;
-  let sxx = 0, sxy = 0;
-  for (let i=0;i<n;i++) { sxx += (xs[i]-xbar)**2; sxy += (xs[i]-xbar)*(ys[i]-ybar); }
-  const b = sxx > 0 ? sxy/sxx : 0;
-  const a = ybar - b*xbar;
-  let ssRes = 0, ssTot = 0;
-  for (let i=0;i<n;i++) { const pred = a+b*xs[i]; ssRes += (ys[i]-pred)**2; ssTot += (ys[i]-ybar)**2; }
-  const r2 = ssTot > 0 ? 1 - ssRes/ssTot : 0;
-  const df = n - 2;
-  const seB = (df > 0 && sxx > 0) ? Math.sqrt(ssRes/df)/Math.sqrt(sxx) : null;
-  const tStat = (seB && seB > 0) ? b/seB : null;
-  const significant = tStat != null && Math.abs(tStat) > fatTCritical(df);
-  const ci = seB != null ? [b - fatTCritical(df)*seB, b + fatTCritical(df)*seB] : null;
-  return { a, b, r2, ssRes, significant, n, ci };
-}
-
-function fatRobustSigma(ys) {
-  const diffs = [];
-  for (let i=1;i<ys.length;i++) diffs.push(ys[i]-ys[i-1]);
-  const absDiffs = diffs.map(Math.abs).sort((a,b)=>a-b);
-  const mid = Math.floor(absDiffs.length/2);
-  const medAbsDiff = absDiffs.length % 2 ? absDiffs[mid] : (absDiffs[mid-1]+absDiffs[mid])/2;
-  return (medAbsDiff / 0.6745) / Math.sqrt(2); // MAD -> sd of diffs -> sd of underlying series
-}
-function fatStepModelSSRes(ys, cp) {
-  const before = ys.slice(0, cp), after = ys.slice(cp);
-  if (!before.length || !after.length) return Infinity;
-  const bm = before.reduce((a,b)=>a+b,0)/before.length, am = after.reduce((a,b)=>a+b,0)/after.length;
-  let ss = 0;
-  before.forEach(v => ss += (v-bm)**2);
-  after.forEach(v  => ss += (v-am)**2);
-  return ss;
-}
-/* Two-sided-down CUSUM. Returns a changepoint day-index only if a
-   downward step model fits meaningfully better than the OLS line —
-   otherwise null (let the caller fall back to the trend-based reading). */
-function fatCusum(ys, olsSSRes) {
-  const n = ys.length;
-  const mean = ys.reduce((a,b)=>a+b,0)/n;
-  const sigma = fatRobustSigma(ys);
-  if (!sigma || sigma <= 0) return null;
-  const k = 0.5*sigma, h = 4*sigma;
-  let sLow = 0, runStart = 0, changepoint = null;
-  for (let i=0;i<n;i++) {
-    const prev = sLow;
-    sLow = Math.min(0, sLow + (ys[i]-mean+k));
-    if (prev === 0 && sLow < 0) runStart = i;
-    if (sLow < -h) { changepoint = runStart; break; }
-  }
-  if (changepoint == null || changepoint === 0 || changepoint === n-1) return null;
-  const stepSSRes = fatStepModelSSRes(ys, changepoint);
-  return stepSSRes < 0.7 * (olsSSRes || 1e-9) ? changepoint : null;
-}
-
-function fatAnalyzeSeries(series, metric) {
-  const n = series.length;
-  const totalImps = series.reduce((a,d) => a+d.imps, 0);
-  const xs = [], ys = [], dates = [];
-  series.forEach((d,i) => { const v = fatMetricValue(d, metric); if (v != null) { xs.push(i); ys.push(v); dates.push(d.date); } });
-  const weeksInFlight = n ? (Date.parse(series[n-1].date) - Date.parse(series[0].date)) / 864e5 / 7 + 1/7 : 0;
-
-  if (xs.length < FAT_MIN_DAYS || totalImps < FAT_MIN_IMPS) {
-    return { eligible:false, n, totalImps, ys, weeksInFlight };
-  }
-
-  const ols = fatOls(xs, ys);
-  const changepointIdx = fatCusum(ys, ols.ssRes);
-
-  /* Baseline/Current are whichever pair the decline was measured on, so
-     Delta on the detail card always equals the queue's percentage. */
-  let baseline, current, method;
-  if (changepointIdx != null) {
-    const before = ys.slice(0, changepointIdx), after = ys.slice(changepointIdx);
-    baseline = before.reduce((a,b)=>a+b,0)/before.length;
-    current  = after.reduce((a,b)=>a+b,0)/after.length;
-    method = 'changepoint';
-  } else {
-    baseline = ols.a;
-    current  = ols.a + ols.b*xs[xs.length-1];
-    method = 'trend';
-  }
-  const pctChange = baseline > 0 ? (current-baseline)/baseline : 0;
-
-  let state = 'healthy';
-  if (pctChange <= FAT_THRESH.dead) state = 'dead';
-  else if (pctChange <= FAT_THRESH.fatiguing) state = 'fatiguing';
-  else if (pctChange <= FAT_THRESH.softening) state = 'softening';
-
-  /* High: enough history AND volume AND a significant slope. Medium: one
-     of those two (history+volume, or a significant slope). Low: only
-     clears the eligibility bar. */
-  const volume = n >= FAT_HIGH_CONF_MIN_DAYS && totalImps >= FAT_HIGH_CONF_MIN_IMPS;
-  const confidence = volume && ols.significant ? 'high' : (volume || ols.significant) ? 'medium' : 'low';
-
-  /* Half-life: days from the window's start (day 0) for the fitted trend
-     line to reach 50% of its own starting value. Only meaningful for a
-     declining trend with a positive starting value; capped at 1 year to
-     avoid reporting an absurd number for a barely-declining line. */
-  let halfLifeDays = null;
-  if (ols.b < 0 && ols.a > 0) {
-    const t = -0.5*ols.a/ols.b;
-    if (t > 0 && t <= 365) halfLifeDays = t;
-  }
-
-  return {
-    eligible:true, n, totalImps, xs, ys, dates, ols, changepointIdx, method,
-    baseline, current, pctChange, state, confidence, halfLifeDays, weeksInFlight,
-    overall: fatMetricValue(series.reduce((a,d) => ({ imps:a.imps+d.imps, clicks:a.clicks+d.clicks, orders:a.orders+d.orders }), { imps:0, clicks:0, orders:0 }), metric),
-    last7dImps: series.slice(-7).reduce((a,d)=>a+d.imps,0),
-  };
-}
-
-function fatPercentile(sorted, p) {
-  if (!sorted.length) return null;
-  const idx = (sorted.length - 1) * p, lo = Math.floor(idx), hi = Math.ceil(idx);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
-
-/* Peers = the other eligible creatives in the same Market × Stage, each
-   reduced to its whole-window metric. A creative's own value is left out
-   of its own reference lines. */
-function fatAttachPeers(items) {
-  const byGroup = new Map();
-  items.filter(x => x.analysis.eligible && x.analysis.overall != null).forEach(x => {
-    const g = `${x.mkt}|${x.stage}`;
-    if (!byGroup.has(g)) byGroup.set(g, []);
-    byGroup.get(g).push(x);
-  });
-  items.forEach(x => {
-    const peers = (byGroup.get(`${x.mkt}|${x.stage}`) || []).filter(p => p !== x).map(p => p.analysis.overall).sort((a,b) => a-b);
-    x.peers = peers.length >= FAT_MIN_PEERS
-      ? { n:peers.length, p50:fatPercentile(peers, .5), p25:fatPercentile(peers, .25) }
-      : { n:peers.length, p50:null, p25:null };
-  });
-}
-
-/* Refresh Priority (0–100): 60% depth of decline (−100% scores the full
-   60) + 40% recent volume relative to the busiest flagged creative, so a
-   deep decline on a big spender rises to the top of the queue. */
-function fatAttachScores(items) {
-  const flagged = items.filter(x => x.analysis.eligible && x.analysis.state !== 'healthy');
-  const maxImps = Math.max(1, ...flagged.map(x => x.analysis.last7dImps));
-  items.forEach(x => {
-    const a = x.analysis;
-    x.score = a.eligible
-      ? Math.round(60 * Math.min(1, Math.max(0, -a.pctChange)) + 40 * (a.last7dImps / maxImps))
-      : null;
-    x.refreshNow = a.eligible && a.state === 'dead' && a.confidence === 'high';
-  });
-}
-
-let fatItemsCache = { sig:null, items:[] };
-function fatComputeAll() {
-  const sig = [AN_DAILY_CREATIVE_RAW.length, fatState.metric, fatState.search, fatState.mkt, fatState.q, fatState.stage,
-               fatState.initiative, fatState.creativeType, Object.keys(LOOKUP_ATTRS.byOffer).length].join('|');
-  if (fatItemsCache.sig === sig) return fatItemsCache.items;
-  const items = fatGroupByExecution(fatFilteredRows()).map(g => {
-    const series = fatBuildSeries(g.rows);
-    return { ...g, ...creativeAttrs(g.stage, g.creative), series, analysis: fatAnalyzeSeries(series, fatState.metric) };
-  });
-  fatAttachPeers(items);
-  fatAttachScores(items);
-  fatItemsCache = { sig, items };
-  return items;
-}
-
-function fatStateLabel(s) { return { healthy:'Healthy', softening:'Softening', fatiguing:'Fatiguing', dead:'Dead', insufficient:'Insufficient' }[s] || s; }
-const fatMeta = item => `${esc(item.stage)} · ${esc(item.mkt)} · ${esc(item.creativeType)}`;
-const fatPct  = v => `${v > 0 ? '+' : ''}${(v*100).toFixed(0)}%`;
-
-let fatChartPoints = [];   // refreshed with the detail chart, read by its hover handler
-
-function fatDecaySvg(item) {
-  const a = item.analysis;
-  const VW = 640, VH = 260, PL = 56, PR = 12, PT = 12, PB = 56;
-  const cW = VW - PL - PR, cH = VH - PT - PB;
-  const refs = [
-    { v:a.baseline,     color:'#9AA5B1', label:'Baseline' },
-    { v:item.peers.p50, color:'#F59E0B', label:'Peer P50' },
-    { v:item.peers.p25, color:'#E5484D', label:'Peer P25' },
-  ].filter(r => r.v != null);
-  const maxV = Math.max(...a.ys, ...refs.map(r => r.v)) * 1.08 || 1;
-  const N = a.ys.length;
-  const xOf = i => PL + (N === 1 ? cW/2 : (i/(N-1))*cW);
-  const yOf = v => PT + cH - (v/maxV)*cH;
-
-  let svg = `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;overflow:visible">`;
-  for (let i = 0; i <= 4; i++) {
-    const v = maxV * i/4, y = yOf(v).toFixed(1);
-    svg += `<line x1="${PL}" y1="${y}" x2="${VW-PR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
-    svg += `<text x="${PL-8}" y="${(+y+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--muted)">${fatFmtMetric(v)}</text>`;
-  }
-  const step = Math.max(1, Math.ceil(N / 16));
-  a.dates.forEach((d, i) => {
-    if (i !== N-1 && (i % step !== 0 || N-1-i < step/2)) return;
-    const x = xOf(i).toFixed(1), y = VH - PB + 14;
-    svg += `<text x="${x}" y="${y}" text-anchor="end" font-size="10" fill="var(--muted)" transform="rotate(-35 ${x} ${y})">${d}</text>`;
-  });
-  refs.forEach(r => {
-    const y = yOf(r.v).toFixed(1);
-    svg += `<line x1="${PL}" y1="${y}" x2="${VW-PR}" y2="${y}" stroke="${r.color}" stroke-width="1.5" stroke-dasharray="5 4"/>`;
-  });
-  if (a.changepointIdx != null) {
-    const x = xOf(a.changepointIdx).toFixed(1);
-    svg += `<line x1="${x}" y1="${PT}" x2="${x}" y2="${PT+cH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/>`;
-    svg += `<text x="${(+x+4).toFixed(1)}" y="${PT+10}" font-size="9.5" fill="var(--muted)">shift</text>`;
-  }
-  const pts = a.ys.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`);
-  svg += `<polyline points="${pts.join(' ')}" fill="none" stroke="#1E8AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  if (N <= 60) a.ys.forEach((v, i) => {
-    svg += `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="3" fill="#1E8AFF" stroke="var(--card)" stroke-width="1.5"/>`;
-  });
-  const colW = N > 1 ? cW/(N-1) : cW;
-  a.ys.forEach((v, i) => {
-    svg += `<rect class="tr-hit" data-idx="${i}" x="${(xOf(i)-colW/2).toFixed(1)}" y="${PT}" width="${colW.toFixed(1)}" height="${cH}" fill="transparent"/>`;
-  });
-  fatChartPoints = a.ys.map((v, i) => ({ date:a.dates[i], v, imps:item.series[a.xs[i]].imps }));
-  return svg + '</svg>';
-}
-
-function fatSparklineSvg(vals, w, h, color) {
-  w = w || 160; h = h || 44;
-  if (!vals || vals.length < 2) return `<div style="height:${h}px;display:flex;align-items:flex-end;color:var(--muted)">—</div>`;
-  const min = Math.min(...vals), max = Math.max(...vals), range = (max-min) || 1;
-  const stepX = w/(vals.length-1);
-  const pts = vals.map((v,i) => `${(i*stepX).toFixed(1)},${(h-2-((v-min)/range)*(h-4)).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
-}
-
-function renderFatigueChart(item) {
-  const el = document.getElementById('fatChartArea');
-  if (!item) {
-    fatChartPoints = [];
-    el.innerHTML = `<div class="fat-empty-chart">← Select a creative to view its decay curve</div>`;
-    return;
-  }
-  const a = item.analysis;
-  const metricLabel = fatState.metric === 'ctr' ? 'CTR' : 'CVR';
-  const slopeDay = a.ols.b;
-  const fmtSlope = v => `${v < 0 ? '-' : ''}${Math.abs(v*100).toFixed(4)}%`;
-
-  /* Weeks until the fitted line crosses the peer P25 floor. */
-  let forecast, forecastCls = 'warn';
-  if (item.peers.p25 == null) {
-    forecast = `Not enough peers in ${esc(item.stage)} · ${esc(item.mkt)} for a P25 floor (need ${FAT_MIN_PEERS}).`; forecastCls = '';
-  } else if (a.current <= item.peers.p25) {
-    forecast = 'Already below peer P25.';
-  } else if (slopeDay < 0) {
-    const wks = (a.current - item.peers.p25) / -slopeDay / 7;
-    forecast = `Predicted to drop below peer P25 in ~${wks.toFixed(1)} wks.`;
-  } else {
-    forecast = 'Trend is flat or rising — not projected to cross peer P25.'; forecastCls = 'ok';
-  }
-
-  el.innerHTML = `
-    <div class="fat-detail-title">
-      <span class="fat-detail-name">${esc(offerLabel(item.creative))}</span>
-      <span class="fat-badge fat-${a.state}">${fatStateLabel(a.state)}</span>
-      ${item.refreshNow ? '<span class="fat-refresh-tag">Refresh now</span>' : ''}
-    </div>
-    <div class="fat-detail-meta">${fatMeta(item)} · ${esc(item.initiative)}</div>
-    <div class="fat-detail-sub">${a.weeksInFlight.toFixed(1)} wks in flight · ${a.confidence} confidence · metric: ${metricLabel} · ${a.method === 'changepoint' ? 'step change' : 'gradual trend'}</div>
-    <div class="fat-stat-row">
-      <div class="fat-stat"><div class="fat-stat-label">Baseline</div><div class="fat-stat-val">${fatFmtMetric(a.baseline)}</div></div>
-      <div class="fat-stat"><div class="fat-stat-label">Current</div><div class="fat-stat-val">${fatFmtMetric(a.current)}</div></div>
-      <div class="fat-stat"><div class="fat-stat-label">Delta</div><div class="fat-stat-val${a.pctChange < 0 ? ' neg' : ''}">${fatPct(a.pctChange)}</div></div>
-      <div class="fat-stat"><div class="fat-stat-label">Slope/wk</div><div class="fat-stat-val">${fmtSlope(slopeDay*7)}</div></div>
-    </div>
-    <div class="fat-chart-legend">
-      <span><span class="fat-legend-swatch" style="border-color:#9AA5B1"></span>Baseline</span>
-      ${item.peers.p50 != null ? '<span><span class="fat-legend-swatch" style="border-color:#F59E0B"></span>Peer P50</span>' : ''}
-      ${item.peers.p25 != null ? '<span><span class="fat-legend-swatch" style="border-color:#E5484D"></span>Peer P25</span>' : ''}
-    </div>
-    <div id="fatDecayChart">${fatDecaySvg(item)}</div>
-    <div class="fat-chart-foot">Slope: ${fmtSlope(slopeDay)} ${metricLabel}/day${a.ols.ci ? ` · 95% CI [${fmtSlope(a.ols.ci[0])}, ${fmtSlope(a.ols.ci[1])}]` : ''}${item.peers.n ? ` · ${item.peers.n} peer${item.peers.n === 1 ? '' : 's'}` : ''}</div>
-    <div class="fat-chart-foot ${forecastCls}">${forecast}</div>`;
-}
-
-function fatPopulateStageFilter() {
-  const sel = document.getElementById('fatStageFilter');
-  const stages = [...new Set(AN_DAILY_CREATIVE_RAW
-    .filter(r => (fatState.mkt === 'all' || r.mkt === fatState.mkt) && (fatState.q === 'all' || r.q === fatState.q))
-    .map(r => r.stage).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const sig = stages.join('|');
-  if (sel.dataset.sig !== sig) {
-    sel.dataset.sig = sig;
-    sel.innerHTML = '<option value="all">All Stages</option>' + stages.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-  }
-  if (!stages.includes(fatState.stage)) fatState.stage = 'all';
-  sel.value = fatState.stage;
-}
-
-function renderFatigueMonitor() {
-  const notice = document.getElementById('fatUploadNotice');
-  const body   = document.getElementById('fatBody');
-  if (!anDailyLoaded || !AN_DAILY_CREATIVE_RAW.length) {
-    notice.textContent = anDailyFailed
-      ? 'Day-level delivery data isn’t available from BigQuery right now — the Fatigue Monitor needs daily rows to measure decay.'
-      : 'Loading day-level delivery data…';
-    notice.style.display = '';
-    body.style.display = 'none';
-    document.getElementById('fatResultCount').textContent = '';
-    return;
-  }
-  notice.style.display = 'none';
-  body.style.display = '';
-  fatPopulateStageFilter();
-
-  const all = fatComputeAll();
-  const ineligible = all.filter(x => !x.analysis.eligible);
-  const eligible   = all.filter(x => x.analysis.eligible);
-  const confOk = x => fatState.confidence === 'any' || (fatState.confidence === 'high'
-    ? x.analysis.confidence === 'high'
-    : x.analysis.confidence !== 'low');
-
-  document.getElementById('fatEligibilityNote').textContent = ineligible.length
-    ? `${fmtN(ineligible.length)} creative${ineligible.length !== 1 ? 's are' : ' is'} too new to evaluate (need ≥${FAT_MIN_DAYS} days, ${FMT.abbr(FAT_MIN_IMPS)} impressions).`
-    : `Every creative in this selection has enough history to evaluate (≥${FAT_MIN_DAYS} days, ${FMT.abbr(FAT_MIN_IMPS)} impressions).`;
-
-  let filtered = eligible.filter(confOk);
-  if (fatState.state === 'flagged') filtered = filtered.filter(x => x.analysis.state !== 'healthy');
-  else if (fatState.state !== 'all') filtered = filtered.filter(x => x.analysis.state === fatState.state);
-  document.getElementById('fatResultCount').textContent = `${fmtN(filtered.length)} result${filtered.length !== 1 ? 's' : ''}`;
-
-  const flagged = eligible.filter(x => x.analysis.state !== 'healthy');
-  const fatiguingOrDead = eligible.filter(x => x.analysis.state === 'fatiguing' || x.analysis.state === 'dead');
-  const impsAtRisk = flagged.reduce((a,x) => a + x.analysis.last7dImps, 0);
-  const halfLives = eligible.map(x => x.analysis.halfLifeDays).filter(v => v != null).sort((a,b)=>a-b);
-  const medianHalfLifeDays = fatPercentile(halfLives, .5);
-
-  const tiles = [
-    { label:'Fatiguing',        val: fmtN(fatiguingOrDead.length),                     sub:'fatiguing + dead' },
-    { label:'Refresh Now',      val: fmtN(eligible.filter(x => x.refreshNow).length),   sub:'dead, high confidence' },
-    { label:'Imps at Risk',     val: fmtN(impsAtRisk),                                  sub:'last 7d, flagged' },
-    { label:'Median Half-Life', val: medianHalfLifeDays != null ? (medianHalfLifeDays/7).toFixed(1)+' wks' : '—', sub:'across analyzed' },
-  ];
-  document.getElementById('fatKpiRow').innerHTML = tiles.map(t => `
-    <div><div class="fat-kpi-label">${t.label}</div><div class="fat-kpi-val">${t.val}</div><div class="fat-kpi-sub">${t.sub}</div></div>`).join('');
-
-  const queue = filtered.filter(x => x.analysis.state !== 'healthy').sort((a,b) => b.score - a.score);
-  document.getElementById('fatQueueTitle').innerHTML = `Refresh Queue <span class="fat-count">(${queue.length})</span>`;
-  document.getElementById('fatQueueList').innerHTML = queue.length ? queue.map(item => `
-    <div class="fat-queue-row${item.analysis.state === 'dead' ? ' is-dead' : ''}${item.key===fatState.selectedKey?' selected':''}" data-key="${esc(item.key)}">
-      <span class="fat-badge fat-${item.analysis.state}">${fatStateLabel(item.analysis.state)}</span>
-      <div style="min-width:0">
-        <div class="fat-queue-row-id">${esc(offerLabel(item.creative))}</div>
-        <div class="fat-queue-row-meta">${fatMeta(item)}</div>
-      </div>
-      <div class="fat-queue-row-right">
-        <span class="fat-queue-row-pct">${fatPct(item.analysis.pctChange)}</span>
-        <span class="fat-score" title="Refresh priority ${item.score}/100 · ${item.analysis.confidence} confidence${item.refreshNow ? ' · refresh now' : ''}">
-          <span class="fat-score-bubble">${item.score}</span><span class="fat-conf-dot conf-${item.analysis.confidence}"></span>
-        </span>
-      </div>
-    </div>`).join('') : `<div style="text-align:center;padding:32px;color:var(--muted);font-size:12px">Nothing matches the current filters</div>`;
-
-  /* Keep a selection; otherwise open the top of the queue so the detail
-     card is never empty when there is something to show. */
-  let selected = filtered.find(x => x.key === fatState.selectedKey) || null;
-  if (!selected && queue.length) { selected = queue[0]; fatState.selectedKey = selected.key; }
-  document.querySelectorAll('#fatQueueList .fat-queue-row').forEach(row =>
-    row.classList.toggle('selected', row.dataset.key === fatState.selectedKey));
-  renderFatigueChart(selected);
-
-  const topFatiguing = fatiguingOrDead.filter(confOk).sort((a,b) => b.score - a.score).slice(0, 16);
-  document.getElementById('fatSparklineGrid').innerHTML = topFatiguing.length ? topFatiguing.map(item => `
-    <div class="fat-sparkline-card" data-key="${esc(item.key)}" title="${esc(offerLabel(item.creative))}">
-      <div class="fat-sparkline-id">${esc(offerLabel(item.creative))}</div>
-      <div class="fat-sparkline-meta">${esc(item.stage)} · ${esc(item.mkt)}</div>
-      <span class="fat-badge fat-${item.analysis.state}">${fatStateLabel(item.analysis.state)}</span>
-      ${fatSparklineSvg(item.analysis.ys, 160, 44, item.analysis.state === 'dead' ? '#C62828' : '#E8622C')}
-      <div class="fat-sparkline-pct">${fatPct(item.analysis.pctChange)}</div>
-    </div>`).join('') : `<div style="color:var(--muted);font-size:12px">Nothing fatiguing right now</div>`;
-}
-
-/* Delegated once — rows and cards are rebuilt on every render. */
-document.getElementById('fatQueueList').addEventListener('click', e => {
-  const row = e.target.closest('.fat-queue-row'); if (!row) return;
-  fatState.selectedKey = row.dataset.key;
-  renderFatigueMonitor();
-});
-document.getElementById('fatSparklineGrid').addEventListener('click', e => {
-  const card = e.target.closest('.fat-sparkline-card'); if (!card) return;
-  fatState.selectedKey = card.dataset.key;
-  renderFatigueMonitor();
-  document.getElementById('fatChartArea').scrollIntoView({ behavior:'smooth', block:'center' });
-});
-
-const fatTooltipEl = document.getElementById('fatTooltip');
-document.getElementById('fatChartArea').addEventListener('mousemove', e => {
-  const hit = e.target.closest('#fatDecayChart .tr-hit');
-  const pt  = hit && fatChartPoints[Number(hit.dataset.idx)];
-  if (!pt) { fatTooltipEl.style.display = 'none'; return; }
-  fatTooltipEl.innerHTML = `<div class="tr-tooltip-date">${esc(pt.date)}</div>
-    <div class="tr-tooltip-row"><span class="tr-tooltip-dot" style="background:#1E8AFF"></span><span>${fatState.metric === 'ctr' ? 'CTR' : 'CVR'}</span><span class="tr-tooltip-val">${fatFmtMetric(pt.v)}</span></div>
-    <div class="tr-tooltip-row"><span>Impressions</span><span class="tr-tooltip-val">${FMT.num(pt.imps)}</span></div>`;
-  fatTooltipEl.style.display = 'block';
-  const pad = 14, tw = fatTooltipEl.offsetWidth, th = fatTooltipEl.offsetHeight;
-  let left = e.clientX + pad, top = e.clientY + pad;
-  if (left + tw > window.innerWidth)  left = e.clientX - tw - pad;
-  if (top  + th > window.innerHeight) top  = e.clientY - th - pad;
-  fatTooltipEl.style.left = `${left}px`;
-  fatTooltipEl.style.top  = `${top}px`;
-});
-document.getElementById('fatChartArea').addEventListener('mouseleave', () => { fatTooltipEl.style.display = 'none'; });
-
-function fatWirePills(id, attr, key) {
-  document.getElementById(id).addEventListener('click', e => {
-    const btn = e.target.closest(`[data-${attr}]`); if (!btn) return;
-    fatState[key] = btn.dataset[attr];
-    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('active', b===btn));
-    renderFatigueMonitor();
-  });
-}
-fatWirePills('fatStateFilter', 'state', 'state');
-fatWirePills('fatConfidenceFilter', 'conf', 'confidence');
-fatWirePills('fatMetricToggle', 'metric', 'metric');
-document.getElementById('fatSearch').addEventListener('input', e => { fatState.search = e.target.value; renderFatigueMonitor(); });
-[['fatMktFilter', 'mkt'], ['fatQFilter', 'q'], ['fatStageFilter', 'stage']].forEach(([id, key]) =>
-  document.getElementById(id).addEventListener('change', e => { fatState[key] = e.target.value; renderFatigueMonitor(); }));
-registerAttrFilters('fat', fatState, renderFatigueMonitor);
-
-/* Render when tab activates */
-const _prevTabSwitchFat = window.__onTabSwitch;
-window.__onTabSwitch = function(tab) {
-  if (tab === 'fatigue') renderFatigueMonitor();
-  if (typeof _prevTabSwitchFat === 'function') _prevTabSwitchFat(tab);
-};
 
 /* ── View toggle (Creative Library ↔ Performance Scoring) ── */
 document.getElementById('crViewToggle').addEventListener('click', e => {
@@ -8881,21 +7829,6 @@ function oneSheetTopN(rows, sortKey, n = 5) {
   return [...rows].sort((a, b) => (b[sortKey]||0) - (a[sortKey]||0)).slice(0, n);
 }
 
-/* Bottom 3 per KPI table. Only creatives with at least
-   ONESHEET_LOW_SAMPLE_IMPS impressions qualify — otherwise every "bottom"
-   list would just be the smallest test creatives — and anything already
-   in that table's Top 5 is skipped so the two lists never overlap.
-   Listed worst first. */
-const ONESHEET_BOTTOM_N = 3;
-const oneSheetRowKey = r => [r.q, r.mkt, r.stage, r.creative].join('␟');
-function oneSheetBottomN(rows, top, { eligible, worstFirst }, n = ONESHEET_BOTTOM_N) {
-  const taken = new Set(top.map(oneSheetRowKey));
-  return rows
-    .filter(r => r.imps >= ONESHEET_LOW_SAMPLE_IMPS && !taken.has(oneSheetRowKey(r)) && eligible(r))
-    .sort(worstFirst)
-    .slice(0, n);
-}
-
 function oneSheetTopNByCpo(rows, n = 5) {
   return rows
     .filter(r => r.gmOrd > 0 && (r.spend||0) > 0 && r.cpo != null)
@@ -9014,19 +7947,6 @@ function oneSheetRenderTopTable(title, rows, cols, opts) {
   const blankTh = '<th></th>'.repeat(blankSlots);
   const blankTd = '<td></td>'.repeat(blankSlots);
 
-  const bottom = opts.bottom || [];
-  const bottomHtml = bottom.length ? `
-      <tr class="bottom-head"><td colspan="${3 + MAX_METRIC_SLOTS}">Bottom ${bottom.length} · worst first${opts.bottomNote ? ' · ' + esc(opts.bottomNote) : ''}</td></tr>
-      ${bottom.map((r,i)=>`<tr class="bottom-row${i%2===0?' even':''}">
-        <td class="rank">${i+1}</td>
-        <td class="cr-cell">
-          ${showQBadge ? `<div class="cr-badges"><span class="badge ${esc(r.q.toLowerCase())}">${esc(r.q)}</span></div>` : ''}
-          <div class="cr-name">${esc(oneSheetShortenCreativeName(offerLabel(r.creative))||'—')}</div>
-        </td>
-        <td class="seg-cell">${esc(stageLabel(r.stage))}</td>
-        ${cols.map(c=>`<td class="val">${c.fmt(r[c.key])}</td>`).join('')}${blankTd}
-      </tr>`).join('')}` : '';
-
   return `<div class="tbl-wrap">
     <div class="tbl-head">${esc(title)}</div>
     <table class="os-table">
@@ -9040,7 +7960,7 @@ function oneSheetRenderTopTable(title, rows, cols, opts) {
         </td>
         <td class="seg-cell">${esc(stageLabel(r.stage))}</td>
         ${cols.map(c=>`<td class="val">${c.fmt(r[c.key])}</td>`).join('')}${blankTd}
-      </tr>`).join('')}${bottomHtml}</tbody></table>
+      </tr>`).join('')}</tbody></table>
     ${rows.some(r=>r.lowSample) ? `<div class="no-data">* fewer than ${FMT.abbr(ONESHEET_LOW_SAMPLE_IMPS)} impressions this period — small sample</div>` : ''}
   </div>`;
 }
@@ -9316,25 +8236,6 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   const topLpvr   = oneSheetTopN(model.creatives.filter(r=>r.gmLpvr>0), 'gmLpvr');
   const topCtr    = oneSheetTopN(model.creatives.filter(r=>r.ctr>0), 'ctr');
 
-  // Bottom 3 per KPI (min 25K imps, never overlapping that table's Top 5).
-  // Orders: fewest orders, ties broken by MORE impressions (more delivery
-  // for the same zero is worse). CPO: highest, among creatives with
-  // orders. LPVR / CTR: lowest non-zero (a zero is usually a tracking gap,
-  // same exclusion the Top 5 tables use).
-  const minImpsNote = `min ${FMT.abbr(ONESHEET_LOW_SAMPLE_IMPS)} imps`;
-  const bottomOrders = oneSheetBottomN(model.creatives, topOrders, {
-    eligible: () => true,
-    worstFirst: (a, b) => (a.gmOrd||0) - (b.gmOrd||0) || b.imps - a.imps });
-  const bottomCpo = oneSheetBottomN(model.creatives, topCpo, {
-    eligible: r => r.gmOrd > 0 && (r.spend||0) > 0 && r.cpo != null,
-    worstFirst: (a, b) => b.cpo - a.cpo });
-  const bottomLpvr = oneSheetBottomN(model.creatives, topLpvr, {
-    eligible: r => r.gmLpvr > 0,
-    worstFirst: (a, b) => a.gmLpvr - b.gmLpvr });
-  const bottomCtr = oneSheetBottomN(model.creatives, topCtr, {
-    eligible: r => r.ctr > 0,
-    worstFirst: (a, b) => a.ctr - b.ctr });
-
   const editable  = opts.autoPrint ? 'false' : 'true';
   model.editable  = editable;
 
@@ -9405,8 +8306,6 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   .pivot-table sup.lv{font-size:6.5px;font-weight:700;color:#999;margin-left:2px}
   .pivot-table .pv-rk{display:inline-block;min-width:14px;color:#bbb;font-weight:800;margin-right:4px}
   .pi-foot{font-size:8px;color:#999;line-height:1.5;margin-bottom:8px}
-  .os-table tr.bottom-head td{background:#fdf1f0;color:#a8322a;font-size:8px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:4px 8px;border-top:1px solid #f3d3cf}
-  .os-table tr.bottom-row .rank{color:#e3a29b}
   .os-page-2{margin-top:28px}
   .no-data{color:#bbb;font-size:9px;padding:10px 8px}
 
@@ -9451,27 +8350,27 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   ${oneSheetRenderFunnelTable(model.funnelRows)}
   ${oneSheetRenderFunnelFootnote(model)}
 
-  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: Orders', topOrders, [
-    {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v||0)},
+  ${oneSheetRenderTopTable('Top 5 Creatives: Orders', topOrders, [
+    {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v)},
     {key:'cpo',   label:'CPO',    fmt:v=>v!=null?'$'+v.toFixed(2):'—'},
     {key:'imps',  label:'Imps',   fmt:v=>FMT.abbr(v)},
     {key:'tdor',  label:'TDOR',   fmt:v=>(v*100).toFixed(4)+'%'},
-  ], {showQBadge: multiQ, bottom: bottomOrders, bottomNote: minImpsNote})}
+  ], {showQBadge: multiQ})}
 
-  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: CPO (Spend ÷ Orders)', topCpo, [
+  ${oneSheetRenderTopTable('Top 5 Creatives: CPO (Spend ÷ Orders)', topCpo, [
     {key:'gmOrd', label:'Orders', fmt:v=>FMT.num(v)},
     {key:'cpo',   label:'CPO',    fmt:v=>'$'+v.toFixed(2)},
-  ], {showQBadge: multiQ, bottom: bottomCpo, bottomNote: minImpsNote + ', creatives with orders'})}
+  ], {showQBadge: multiQ})}
 
-  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: LPVR (Global Spotlight Hits ÷ Impressions)', topLpvr, [
+  ${oneSheetRenderTopTable('Top 5 Creatives: LPVR (Global Spotlight Hits ÷ Impressions)', topLpvr, [
     {key:'imps',   label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'gmLpvr', label:'LPVR', fmt:v=>FMT.pct2(v)},
-  ], {showQBadge: multiQ, bottom: bottomLpvr, bottomNote: minImpsNote})}
+  ], {showQBadge: multiQ})}
 
-  ${oneSheetRenderTopTable('Top 5 & Bottom 3 Creatives: CTR', topCtr, [
+  ${oneSheetRenderTopTable('Top 5 Creatives: CTR', topCtr, [
     {key:'imps', label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'ctr',  label:'CTR',  fmt:v=>FMT.pct(v)},
-  ], {showQBadge: multiQ, bottom: bottomCtr, bottomNote: minImpsNote})}
+  ], {showQBadge: multiQ})}
   ${oneSheetRenderInitiativeTable(oneSheetBuildInitiativeTop(model.creatives))}
 
   <div class="two-col">
@@ -9624,62 +8523,8 @@ function _showOneSheeter(model, previewHtml) {
 
 document.getElementById('downloadOneSheeterBtn').addEventListener('click', generateOneSheet);
 
-/* ═══════════════════════════════════════════════════════════
-   MODULE · TRENDS TAB
-   ═══════════════════════════════════════════════════════════ */
-
-/* direction: 'up' = higher is better (green on increase), 'down' = higher is
-   worse (red on increase, e.g. CPC), 'neutral' = no good/bad judgment (e.g.
-   Total Cost — spend going up isn't inherently good or bad without a budget
-   benchmark to compare against). */
-const TR_METRICS = [
-  { key:'imps',   label:'Impressions', fmt: v => FMT.abbr(v),                     direction:'up' },
-  { key:'ctr',    label:'CTR',         fmt: v => (v*100).toFixed(3)+'%',          direction:'up' },
-  { key:'gmOrd',  label:'GM Orders',   fmt: v => FMT.num(v),                      direction:'up' },
-  { key:'gmLpvr', label:'GM LPVR',     fmt: v => (v*100).toFixed(3)+'%',          direction:'up' },
-  { key:'gmCvr',  label:'GM CVR',      fmt: v => (v*100).toFixed(3)+'%',          direction:'up' },
-  { key:'spend',  label:'Total Cost',  fmt: v => v > 0 ? FMT.dollar(v) : '—',     direction:'neutral' },
-  { key:'cpc',    label:'CPC',         fmt: v => v > 0 ? '$'+v.toFixed(2) : '—',  direction:'down' },
-  { key:'freq',   label:'Frequency',   fmt: v => v.toFixed(2)+'×',                direction:'down' },
-];
-
-/* Distinct line color per metric, used only in multi-metric overlay mode
-   (single-metric mode keeps the existing GM/USH accent/blue split). Cycles
-   if more metrics are ever added than colors defined. */
-const TR_METRIC_COLORS = ['#5BC500', '#3B82F6', '#F59E0B', '#EC4899', '#8B5CF6', '#14B8A6', '#EF4444', '#F97316'];
-function trMetricColor(key) {
-  const i = TR_METRICS.findIndex(m => m.key === key);
-  return TR_METRIC_COLORS[i % TR_METRIC_COLORS.length];
-}
-
-/* Group-by-dimension mode ("By Stage" / "By Offer") splits a single metric
-   into one line per Stage or Offer value, rather than one line per metric.
-   A couple extra colors keep Stage (~10 values) from repeating as often as
-   the 8-color metric palette would. */
-const TR_GROUP_COLORS = TR_METRIC_COLORS.concat(['#06B6D4', '#84CC16']);
-function trGroupColor(i) { return TR_GROUP_COLORS[i % TR_GROUP_COLORS.length]; }
-
-/* Offer easily runs into dozens of creatives, so both grouped modes rank
-   by total volume of the selected metric and keep only the top N lines. */
-const TR_GROUP_CAP = { stage: 12, offer: 8 };
-
-/* Generic multi-select toggle, mirroring toggleQuarter() — keeps at least
-   one item selected and preserves `order`'s sequence rather than the
-   click order, so pills don't reshuffle as they're toggled. */
-function toggleMulti(current, key, order) {
-  const isActive = current.includes(key);
-  if (isActive && current.length === 1) return null;
-  return isActive ? current.filter(x => x !== key)
-                  : order.filter(x => current.includes(x) || x === key);
-}
-
-/* null = no good/bad judgment (neutral); otherwise true/false */
-function trIsGoodDirection(direction, pct) {
-  if (direction === 'neutral') return null;
-  return direction === 'down' ? pct <= 0 : pct >= 0;
-}
-
-const TR_QS = [...ALL_QS];
+/* ── Quarter calendar helpers (used by the One-Sheeter's live-quarter
+   pacing). Kept from the retired Trends tab. ──────────────── */
 
 /* Calendar bounds for each flight, used to detect which quarter (if any) is
    currently live and how many days it's been running — see
@@ -9690,17 +8535,6 @@ const TR_QUARTER_BOUNDS = {
   Q3: { start: '2026-07-01', end: '2026-09-30' },
   Q4: { start: '2026-10-01', end: '2026-12-31' },
 };
-
-/* LPVR pixel counts aren't selected by the BigQuery daily query (see
-   tryLoadTrendDailyData) — only imps/clicks/gmOrd/spend are — so GM LPVR
-   can't be day-clipped like the other metrics. */
-const TR_DAILY_UNSUPPORTED_METRICS = ['gmLpvr'];
-
-function trDateAdd(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 function trDaysBetween(fromStr, toStr) {
   return Math.round((new Date(toStr+'T00:00:00Z') - new Date(fromStr+'T00:00:00Z')) / 86400000);
@@ -9717,843 +8551,6 @@ function trLiveQuarterInfo(q) {
   const daysLive  = Math.min(trDaysBetween(bounds.start, today) + 1, totalDays);
   return { daysLive };
 }
-
-/* Day-clipped cumulative total for quarter q's first `daysLive` calendar
-   days, from the loaded daily BigQuery data. Returns null if daily data
-   isn't loaded (caller should fall back to the full-quarter comparison). */
-function trGetValClipped(q, mkt, metric, daysLive) {
-  const bounds = TR_QUARTER_BOUNDS[q];
-  const daily  = trDailyRows();
-  if (!bounds || !daily.length) return null;
-  const cutoff = trDateAdd(bounds.start, daysLive - 1);
-  let rows = daily.filter(r => r.q === q && r.day >= bounds.start && r.day <= cutoff);
-  if (mkt !== 'all') rows = rows.filter(r => r.mkt === mkt);
-  return pvAggregate(rows, metric);
-}
-
-let trState   = { view:'metric', metrics:['imps'], mkt:'all', gran:'quarterly', quarters:[...ALL_QS], version:'all', stage:'all', offer:'all', initiative:'all', creativeType:'all', dateFrom:null, dateTo:null };
-let trDailyData = [];
-let trDailyLoaded = false;
-let trDailyAttempted = false;
-let trTooltipPoints  = []; // set fresh by trBuildSvg on every render
-
-/* Offer, Initiative and Creative Type all narrow by creative, so they
-   share one predicate and one "is any creative filter on" switch. */
-function trCreativeFilterActive() { return trState.offer !== 'all' || attrFilterActive(trState); }
-function trCreativeMatches(r) {
-  return (trState.offer === 'all' || r.creative === trState.offer) && attrRowMatches(trState, r);
-}
-
-/* Quarter-level creative rows with raw counts, for aggStageRawRows.
-   VF_STAGES is the precise source; until it loads, AN_CREATIVES is
-   back-converted (GM counts only — it carries rates, not Hispanic-pixel
-   counts). */
-function trCreativeQuarterRaw() {
-  if (vfLoaded) return VF_STAGES;
-  return AN_CREATIVES.map(r => ({
-    q:r.q, mkt:r.mkt, stage:r.stage, creative:r.creative,
-    imps:r.imps, clicks:r.clicks, gmOrdCount:r.gmOrd || 0, hmOrdCount:0,
-    gmLpvCount:r.imps * (r.gmLpvr || 0), hmLpvCount:0, spend:r.spend || 0,
-    reach:r.freq ? r.imps / r.freq : r.imps,
-  }));
-}
-
-/* Quarter-level pool, AN_STAGES-shaped. Cascades through the creative
-   filters (rolls up creative rows, same as Analytics' anPools()) and then
-   Stage, so trGetVal/trGetValClipped and the summary table stay
-   shape-agnostic regardless of which filters are active. */
-function trStageRows() {
-  const rows = trCreativeFilterActive()
-    ? aggStageRawRows(trCreativeQuarterRaw().filter(trCreativeMatches))
-    : AN_STAGES;
-  return trState.stage === 'all' ? rows : rows.filter(r => r.stage === trState.stage);
-}
-
-/* Day-level pool, trDailyData-shaped. Offer/Stage filtering both draw from
-   the day-level pools the Pivot tab already loads (AN_DAILY_CREATIVE_RAW /
-   AN_DAILY_STAGE_RAW) since those carry per-row stage/creative — falls
-   back to the plain day×quarter×market pool when neither filter is set. */
-function trDailyRows() {
-  let rows;
-  if (trCreativeFilterActive() && anDailyLoaded) {
-    rows = AN_DAILY_CREATIVE_RAW.filter(trCreativeMatches);
-  } else if (trState.stage !== 'all' && anDailyLoaded) {
-    rows = AN_DAILY_STAGE_RAW;
-  } else {
-    return trDailyData;
-  }
-  return trState.stage === 'all' ? rows : rows.filter(r => r.stage === trState.stage);
-}
-
-/* Cascades from Market/Quarter — mirrors anPopulateStageFilter(). */
-function trPopulateStageFilter() {
-  const sel = document.getElementById('trStageFilter');
-  if (!sel) return;
-  const scoped = AN_STAGES.filter(r =>
-    trState.quarters.includes(r.q) && (trState.mkt === 'all' || r.mkt === trState.mkt)
-  );
-  const stages = [...new Set(scoped.map(r => r.stage).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
-  const keep = stages.includes(trState.stage) ? trState.stage : 'all';
-  sel.innerHTML = '<option value="all">All Stages</option>'
-    + stages.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-  sel.value = keep;
-  trState.stage = keep;
-}
-
-/* Cascades from Market/Quarter/Stage — mirrors anPopulateOfferFilter(). */
-function trPopulateOfferFilter() {
-  const sel = document.getElementById('trOfferFilter');
-  if (!sel || !vfLoaded) return;
-  const offers = new Set();
-  VF_STAGES.forEach(r => {
-    if (!trState.quarters.includes(r.q)) return;
-    if (trState.mkt   !== 'all' && r.mkt   !== trState.mkt)   return;
-    if (trState.stage !== 'all' && r.stage !== trState.stage) return;
-    if (r.creative) offers.add(r.creative);
-  });
-  const sorted = [...offers].sort((a, b) => offerLabel(a).localeCompare(offerLabel(b)));
-  const sig = ['trOffer', trState.quarters.join('+'), trState.mkt, trState.stage, trState.offer, sorted.length].join('|');
-  if (trPopulateOfferFilter._sig === sig) return;
-  trPopulateOfferFilter._sig = sig;
-  const keep = sorted.includes(trState.offer) ? trState.offer : 'all';
-  sel.innerHTML = '<option value="all">All Offers</option>'
-    + sorted.map(o => `<option value="${esc(o)}"${o===keep?' selected':''}>${esc(offerLabel(o))}</option>`).join('');
-  trState.offer = keep;
-}
-
-/* Quarter-level rows for grouped mode — narrowed by the *other* dimension
-   only, never by the one being grouped on (that would defeat the point of
-   splitting into per-stage/per-offer lines). */
-function trGroupedQuarterRows(groupKey) {
-  if (groupKey === 'stage') {
-    return trCreativeFilterActive()
-      ? aggStageRawRows(trCreativeQuarterRaw().filter(trCreativeMatches))
-      : AN_STAGES;
-  }
-  return AN_CREATIVES.filter(r => (trState.stage === 'all' || r.stage === trState.stage) && attrRowMatches(trState, r));
-}
-
-/* Day-level rows for grouped mode — same narrowing rule, drawn from the
-   same day-level pools the rest of Trends already loads. */
-function trGroupedDailyRows(groupKey) {
-  if (!anDailyLoaded) return [];
-  if (groupKey === 'stage') {
-    return trCreativeFilterActive()
-      ? AN_DAILY_CREATIVE_RAW.filter(trCreativeMatches)
-      : AN_DAILY_STAGE_RAW;
-  }
-  return AN_DAILY_CREATIVE_RAW.filter(r => (trState.stage === 'all' || r.stage === trState.stage) && attrRowMatches(trState, r));
-}
-
-/* Builds one series per Stage or Offer value for a single metric, ranked
-   by total volume and capped at TR_GROUP_CAP so Offer (which can run into
-   dozens of creatives) stays readable. */
-function trBuildGroupedSeries(metric, groupKey, useDailyData) {
-  const md    = TR_METRICS.find(x => x.key === metric);
-  const daily = useDailyData ? trGroupedDailyRows(groupKey) : [];
-  const useDaily = daily.length > 0;
-
-  let rows, labels;
-  if (useDaily) {
-    rows = daily.filter(r => trState.quarters.includes(r.q) && (trState.mkt === 'all' || r.mkt === trState.mkt));
-    if (trState.dateFrom) rows = rows.filter(r => r.day >= trState.dateFrom);
-    if (trState.dateTo)   rows = rows.filter(r => r.day <= trState.dateTo);
-    labels = [...new Set(rows.map(r => r.day))].sort();
-  } else {
-    rows   = trGroupedQuarterRows(groupKey).filter(r => trState.mkt === 'all' || r.mkt === trState.mkt);
-    labels = TR_QS.filter(q => trState.quarters.includes(q));
-  }
-
-  const groupField = groupKey === 'stage' ? 'stage' : 'creative';
-  const groupVals   = [...new Set(rows.map(r => r[groupField]).filter(Boolean))];
-
-  const ranked = groupVals
-    .map(g => ({ g, total: pvAggregate(rows.filter(r => r[groupField] === g), metric) }))
-    .sort((a, b) => b.total - a.total);
-
-  const cap     = TR_GROUP_CAP[groupKey];
-  const shown   = ranked.slice(0, cap);
-  const omitted = ranked.length - shown.length;
-
-  const series = shown.map((entry, i) => {
-    const groupRows = rows.filter(r => r[groupField] === entry.g);
-    const points = labels.map(lb => {
-      const subset = useDaily ? groupRows.filter(r => r.day === lb) : groupRows.filter(r => r.q === lb);
-      return pvAggregate(subset, metric);
-    });
-    return {
-      key:   entry.g,
-      label: groupKey === 'offer' ? offerLabel(entry.g) : entry.g,
-      color: trGroupColor(i),
-      fmt:   md.fmt,
-      labels,
-      points,
-    };
-  });
-
-  return { series, omitted, totalGroups: ranked.length };
-}
-
-function trGetVal(q, mkt, metric) {
-  let rows = trStageRows();
-  if (q   !== 'all') rows = rows.filter(r => r.q   === q);
-  if (mkt !== 'all') rows = rows.filter(r => r.mkt === mkt);
-  return pvAggregate(rows, metric);
-}
-
-function trBuildSeries(metric, useDailyData) {
-  const daily = trDailyRows();
-  if (useDailyData && daily.length) {
-    const mkts  = trState.mkt === 'all' ? ['GM','USH'] : [trState.mkt];
-    const colors = { GM:'var(--accent)', USH:'var(--blue)' };
-    return mkts.map(mkt => {
-      let rows = daily.filter(r => r.mkt === mkt && trState.quarters.includes(r.q));
-      if (trState.dateFrom) rows = rows.filter(r => r.day >= trState.dateFrom);
-      if (trState.dateTo)   rows = rows.filter(r => r.day <= trState.dateTo);
-      const labels = [...new Set(rows.map(r => r.day))].sort();
-      const points = labels.map(day => {
-        const subset = rows.filter(r => r.day === day);
-        return pvAggregate(subset, metric);
-      });
-      return { label: mkt, color: colors[mkt], labels, points };
-    });
-  }
-  /* Quarterly fallback */
-  const mkts   = trState.mkt === 'all' ? ['GM','USH'] : [trState.mkt];
-  const colors = { GM:'var(--accent)', USH:'var(--blue)' };
-  const qs     = TR_QS.filter(q => trState.quarters.includes(q));
-  return mkts.map(mkt => ({
-    label:  mkt,
-    color:  colors[mkt],
-    labels: qs,
-    points: qs.map(q => trGetVal(q, mkt, metric)),
-  }));
-}
-
-function trBuildSvg(series, fmtFn, direction) {
-  const VW = 660, VH = 230;
-  const PL = 66, PR = 16, PT = 24, PB = 38;
-  const cW = VW - PL - PR, cH = VH - PT - PB;
-
-  const labels  = series[0]?.labels || TR_QS;
-  const N       = labels.length;
-  const allVals = series.flatMap(s => s.points).filter(v => v > 0);
-  if (!allVals.length) return `<svg viewBox="0 0 ${VW} ${VH}" width="100%"><text x="${VW/2}" y="${VH/2}" text-anchor="middle" fill="var(--muted)" font-size="13">No data for this selection</text></svg>`;
-
-  const maxV  = Math.max(...allVals);
-  const xOf   = i  => PL + (N === 1 ? cW/2 : (i / (N-1)) * cW);
-  const yOf   = v  => PT + cH - Math.max(0, Math.min((v / maxV) * cH, cH));
-
-  const yTickVals = [0, .25, .5, .75, 1].map(f => maxV * f);
-
-  let svg = `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;overflow:visible">`;
-  svg += `<defs>${series.map((s,i) => `
-    <linearGradient id="trGrad${i}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${s.color}" stop-opacity="0.25"/>
-      <stop offset="100%" stop-color="${s.color}" stop-opacity="0"/>
-    </linearGradient>`).join('')}</defs>`;
-
-  /* Grid */
-  yTickVals.forEach(tv => {
-    const y = yOf(tv);
-    const dash = tv === 0 ? '' : ' stroke-dasharray="4 3"';
-    svg += `<line x1="${PL}" y1="${y}" x2="${VW-PR}" y2="${y}" stroke="var(--border)" stroke-width="1"${dash}/>`;
-    svg += `<text x="${PL-8}" y="${y+4}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtFn(tv)}</text>`;
-  });
-
-  /* X axis ticks — show max 12 labels when daily */
-  const step   = N <= 12 ? 1 : Math.ceil(N / 12);
-  labels.forEach((lb, i) => {
-    if (i % step !== 0 && i !== N-1) return;
-    const x = xOf(i);
-    const display = N > 20 ? lb.slice(5) : lb; // show MM-DD for daily
-    svg += `<text x="${x}" y="${VH-6}" text-anchor="middle" font-size="${N > 20 ? 9 : 11.5}" font-weight="600" fill="var(--muted)">${display}</text>`;
-  });
-
-  /* Series */
-  series.forEach((s, si) => {
-    if (s.points.length < 2) return;
-
-    /* Area */
-    const ptStr = s.points.map((v,i) => `${xOf(i)},${yOf(v)}`).join(' ');
-    const areaD = `M${xOf(0)},${PT+cH} L${s.points.map((v,i)=>`${xOf(i)},${yOf(v)}`).join(' ')} L${xOf(N-1)},${PT+cH} Z`;
-    svg += `<path d="${areaD}" fill="url(#trGrad${si})"/>`;
-
-    /* Line */
-    svg += `<polyline points="${ptStr}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-
-    /* Visible dots — hollow rings, only render if N <= 30 (avoids
-       overcrowding a full quarter of daily points) */
-    if (N <= 30) {
-      s.points.forEach((v, i) => {
-        const x = xOf(i), y = yOf(v);
-        svg += `<circle cx="${x}" cy="${y}" r="${N > 10 ? 3 : 5}" fill="var(--card)" stroke="${s.color}" stroke-width="2.5"/>`;
-        if (N <= 6) {
-          svg += `<text x="${x}" y="${y-10}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${s.color}">${fmtFn(v)}</text>`;
-        }
-      });
-    }
-
-    /* QoQ deltas (quarterly mode only) */
-    if (N <= 6) {
-      for (let i = 0; i < N-1; i++) {
-        const v1 = s.points[i], v2 = s.points[i+1];
-        if (!v1) continue;
-        const pct = ((v2 - v1) / v1) * 100;
-        const mx  = (xOf(i) + xOf(i+1)) / 2;
-        const my  = Math.min(yOf(v1), yOf(v2)) - 16;
-        const isGood = trIsGoodDirection(direction, pct);
-        const col = isGood === null ? 'var(--muted)' : (isGood ? 'var(--good)' : 'var(--bad)');
-        const arr = pct >= 0 ? '▲' : '▼';
-        if (s.label === series[0].label) {
-          svg += `<text x="${mx}" y="${my}" text-anchor="middle" font-size="10" fill="${col}">${arr} ${Math.abs(pct).toFixed(1)}%</text>`;
-        }
-      }
-    }
-  });
-
-  /* Full-height, invisible per-column hit targets for the custom hover
-     tooltip (built/positioned in JS — see trChartArea mousemove handler).
-     One rect per x-index spans the gap between neighboring points, so the
-     whole chart width is hoverable, not just exact point coordinates.
-     Appended last so they paint above the lines/dots and actually receive
-     the pointer events. */
-  trTooltipPoints = labels.map((lb, i) => ({
-    date: lb,
-    entries: series.map(s => ({ label: s.label, color: s.color, value: fmtFn(s.points[i]) })),
-  }));
-  const colW = N > 1 ? cW / (N - 1) : cW;
-  labels.forEach((lb, i) => {
-    const rectX = xOf(i) - colW / 2;
-    svg += `<rect class="tr-hit" data-idx="${i}" x="${rectX}" y="${PT}" width="${colW}" height="${cH}" fill="transparent"/>`;
-  });
-
-  svg += '</svg>';
-  return svg;
-}
-
-function renderTrendSummaryTable() {
-  const fmtDelta = (v1, v2, direction, opts) => {
-    opts = opts || {};
-    if (!v1) return '<td class="num" style="color:var(--muted)">—</td>';
-    const pct = ((v2 - v1) / v1) * 100;
-    const isGood = trIsGoodDirection(direction, pct);
-    const cls = isGood === null ? 'tr-delta-neutral' : (isGood ? 'tr-delta-up' : 'tr-delta-down');
-    const arrow = pct >= 0 ? '▲' : '▼';
-    const title = opts.title ? ` title="${opts.title}"` : '';
-    const note  = opts.note ? `<div class="tr-delta-note">${opts.note}</div>` : '';
-    return `<td class="num"${title}><span class="tr-delta ${cls}">${arrow} ${Math.abs(pct).toFixed(1)}%</span>${note}</td>`;
-  };
-
-  const mkts = trState.mkt === 'all' ? ['GM','USH'] : [trState.mkt];
-  const qs   = TR_QS.filter(q => trState.quarters.includes(q));
-
-  /* Day-aligned comparison: if the later quarter in a Qi→Qi+1 pair is
-     currently live, the earlier quarter's delta basis is clipped to the
-     same number of elapsed calendar days instead of its full total — see
-     specs/trends-day-aligned-comparison.md. At most one quarter can be
-     live, so this only needs to be resolved once per render. */
-  let liveQ = null, liveInfo = null;
-  for (const q of qs) {
-    const info = trLiveQuarterInfo(q);
-    if (info) { liveQ = q; liveInfo = info; break; }
-  }
-
-  const rows = mkts.flatMap(mkt =>
-    TR_METRICS.map(m => {
-      const vals  = qs.map(q => trGetVal(q, mkt, m.key));
-      const cells = vals.map((v, i) => {
-        const cell = `<td class="num">${m.fmt(v)}</td>`;
-        if (i === 0) return cell;
-
-        const prevQ = qs[i-1], curQ = qs[i];
-        if (curQ === liveQ && !TR_DAILY_UNSUPPORTED_METRICS.includes(m.key)) {
-          const clipped = trGetValClipped(prevQ, mkt, m.key, liveInfo.daysLive);
-          const dayWord = `Day${liveInfo.daysLive === 1 ? '' : 's'} 1–${liveInfo.daysLive}`;
-          if (clipped !== null) {
-            return cell + fmtDelta(clipped, v, m.direction, {
-              title: `${curQ} is in progress (day ${liveInfo.daysLive}) — compared against ${prevQ}'s first ${liveInfo.daysLive} day${liveInfo.daysLive===1?'':'s'} instead of its full total.`,
-              note: `vs ${prevQ} ${dayWord}`,
-            });
-          }
-          /* Daily data unavailable — fall back to the full-total comparison, flagged. */
-          return cell + fmtDelta(vals[i-1], v, m.direction, {
-            title: `${curQ} is in progress — this compares ${prevQ}'s full total against ${curQ}'s to-date total (not day-aligned) because daily breakdown data isn't loaded.`,
-            note: `not day-aligned`,
-          });
-        }
-
-        return cell + fmtDelta(vals[i-1], v, m.direction);
-      }).join('');
-      return `<tr>
-        <td><span class="data-badge ${mkt.toLowerCase()}">${mkt}</span></td>
-        <td>${m.label}</td>
-        ${cells}
-      </tr>`;
-    })
-  ).join('');
-
-  const headerCells = qs.map((q, i) =>
-    i === 0 ? `<th class="num">${q}</th>` : `<th class="num">${q}</th><th class="num">${qs[i-1]}→${q}</th>`
-  ).join('');
-
-  document.getElementById('trSummaryTable').innerHTML = `
-    <thead><tr>
-      <th>Market</th><th>Metric</th>${headerCells}
-    </tr></thead>
-    <tbody>${rows}</tbody>`;
-}
-
-/* Metric pills are multi-select (like the Quarter filter) in "By Metric"
-   view, so every KPI — including all of them at once — can be plotted
-   together. In "By Stage"/"By Offer" view, only one metric can drive the
-   grouped chart, so pills switch to single-select there instead. */
-function renderMetricPills() {
-  document.getElementById('trMetricPills').innerHTML = TR_METRICS.map(m =>
-    `<button class="tr-metric-pill${trState.metrics.includes(m.key)?' active':''}" data-metric="${m.key}">${m.label}</button>`
-  ).join('');
-  document.querySelectorAll('.tr-metric-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (trState.view !== 'metric') {
-        trState.metrics = [btn.dataset.metric];
-        document.querySelectorAll('.tr-metric-pill').forEach(b => b.classList.toggle('active', b === btn));
-        renderTrendChart();
-        return;
-      }
-      const next = toggleMulti(trState.metrics, btn.dataset.metric, TR_METRICS.map(x => x.key));
-      if (!next) return; // keep at least one metric selected
-      trState.metrics = next;
-      btn.classList.toggle('active', trState.metrics.includes(btn.dataset.metric));
-      renderTrendChart();
-    });
-  });
-}
-
-/* Multi-metric overlay pool — one line per selected metric, markets
-   combined per the Market filter (rather than split GM/USH) so the chart
-   doesn't multiply into metric×market lines. */
-function trBuildMultiSeries(metrics, useDailyData) {
-  const daily = trDailyRows();
-  const useDaily = useDailyData && daily.length > 0;
-  let rows, labels;
-  if (useDaily) {
-    rows = daily.filter(r => trState.quarters.includes(r.q) && (trState.mkt === 'all' || r.mkt === trState.mkt));
-    if (trState.dateFrom) rows = rows.filter(r => r.day >= trState.dateFrom);
-    if (trState.dateTo)   rows = rows.filter(r => r.day <= trState.dateTo);
-    labels = [...new Set(rows.map(r => r.day))].sort();
-  } else {
-    rows = trStageRows().filter(r => trState.mkt === 'all' || r.mkt === trState.mkt);
-    labels = TR_QS.filter(q => trState.quarters.includes(q));
-  }
-  return metrics.map(key => {
-    const md     = TR_METRICS.find(x => x.key === key);
-    const points = labels.map(lb => {
-      const subset = useDaily ? rows.filter(r => r.day === lb) : rows.filter(r => r.q === lb);
-      return pvAggregate(subset, key);
-    });
-    return { key, label: md.label, color: trMetricColor(key), fmt: md.fmt, labels, points };
-  });
-}
-
-/* Renders 2+ metrics on one chart. Absolute units differ wildly between
-   metrics (impressions in the millions vs. CTR as a fraction of 1), so
-   each series is indexed to its own min–max range (0–100%) purely to make
-   trend *shape* comparable — actual values are shown on hover and in the
-   legend/summary table below, never inferred from line height alone. */
-function trBuildMultiSvg(series) {
-  const VW = 660, VH = 230;
-  const PL = 20, PR = 16, PT = 30, PB = 38;
-  const cW = VW - PL - PR, cH = VH - PT - PB;
-
-  const labels = series[0]?.labels || TR_QS;
-  const N      = labels.length;
-  const hasData = series.some(s => s.points.some(v => v > 0));
-  if (!hasData) return `<svg viewBox="0 0 ${VW} ${VH}" width="100%"><text x="${VW/2}" y="${VH/2}" text-anchor="middle" fill="var(--muted)" font-size="13">No data for this selection</text></svg>`;
-
-  const xOf = i => PL + (N === 1 ? cW/2 : (i / (N-1)) * cW);
-  const yOf = t => PT + cH - Math.max(0, Math.min(t * cH, cH));
-
-  let svg = `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;overflow:visible">`;
-  svg += `<defs>${series.map((s,i) => `
-    <linearGradient id="trGradM${i}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${s.color}" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="${s.color}" stop-opacity="0"/>
-    </linearGradient>`).join('')}</defs>`;
-  svg += `<text x="${PL}" y="16" font-size="10.5" fill="var(--muted)">Each line indexed to its own min–max range — hover for actual values</text>`;
-
-  [0, .25, .5, .75, 1].forEach(t => {
-    const y = yOf(t);
-    const dash = t === 0 ? '' : ' stroke-dasharray="4 3"';
-    svg += `<line x1="${PL}" y1="${y}" x2="${VW-PR}" y2="${y}" stroke="var(--border)" stroke-width="1"${dash}/>`;
-  });
-
-  const step = N <= 12 ? 1 : Math.ceil(N / 12);
-  labels.forEach((lb, i) => {
-    if (i % step !== 0 && i !== N-1) return;
-    const x = xOf(i);
-    const display = N > 20 ? lb.slice(5) : lb;
-    svg += `<text x="${x}" y="${VH-6}" text-anchor="middle" font-size="${N > 20 ? 9 : 11.5}" font-weight="600" fill="var(--muted)">${display}</text>`;
-  });
-
-  series.forEach((s, si) => {
-    if (s.points.length < 2) return;
-    const vals = s.points.filter(v => v > 0);
-    const min  = vals.length ? Math.min(...vals) : 0;
-    const max  = vals.length ? Math.max(...vals) : 1;
-    const norm = v => (max > min ? (v - min) / (max - min) : 0.5);
-    const areaD = `M${xOf(0)},${yOf(0)} L${s.points.map((v,i)=>`${xOf(i)},${yOf(norm(v))}`).join(' ')} L${xOf(N-1)},${yOf(0)} Z`;
-    svg += `<path d="${areaD}" fill="url(#trGradM${si})"/>`;
-    const ptStr = s.points.map((v,i) => `${xOf(i)},${yOf(norm(v))}`).join(' ');
-    svg += `<polyline points="${ptStr}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-    if (N <= 30) {
-      s.points.forEach((v, i) => {
-        svg += `<circle cx="${xOf(i)}" cy="${yOf(norm(v))}" r="${N > 10 ? 3 : 5}" fill="var(--card)" stroke="${s.color}" stroke-width="2.5"/>`;
-      });
-    }
-  });
-
-  trTooltipPoints = labels.map((lb, i) => ({
-    date: lb,
-    entries: series.map(s => ({ label: s.label, color: s.color, value: s.fmt(s.points[i]) })),
-  }));
-  const colW = N > 1 ? cW / (N - 1) : cW;
-  labels.forEach((lb, i) => {
-    const rectX = xOf(i) - colW / 2;
-    svg += `<rect class="tr-hit" data-idx="${i}" x="${rectX}" y="${PT}" width="${colW}" height="${cH}" fill="transparent"/>`;
-  });
-
-  svg += '</svg>';
-  return svg;
-}
-
-/* Grouped mode ("By Stage" / "By Offer") — one line per Stage/Offer value,
-   all sharing a single real-value Y-axis since (unlike the multi-metric
-   overlay) every line here is the *same* metric, just split by category.
-   No QoQ delta annotations — with N lines those would just add noise. */
-function trBuildGroupedSvg(series, fmtFn) {
-  const VW = 660, VH = 230;
-  const PL = 66, PR = 16, PT = 24, PB = 38;
-  const cW = VW - PL - PR, cH = VH - PT - PB;
-
-  const labels  = series[0]?.labels || TR_QS;
-  const N       = labels.length;
-  const allVals = series.flatMap(s => s.points).filter(v => v > 0);
-  if (!allVals.length) return `<svg viewBox="0 0 ${VW} ${VH}" width="100%"><text x="${VW/2}" y="${VH/2}" text-anchor="middle" fill="var(--muted)" font-size="13">No data for this selection</text></svg>`;
-
-  const maxV = Math.max(...allVals);
-  const xOf  = i => PL + (N === 1 ? cW/2 : (i / (N-1)) * cW);
-  const yOf  = v => PT + cH - Math.max(0, Math.min((v / maxV) * cH, cH));
-
-  const yTickVals = [0, .25, .5, .75, 1].map(f => maxV * f);
-
-  let svg = `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;overflow:visible">`;
-  svg += `<defs>${series.map((s,i) => `
-    <linearGradient id="trGradG${i}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${s.color}" stop-opacity="0.2"/>
-      <stop offset="100%" stop-color="${s.color}" stop-opacity="0"/>
-    </linearGradient>`).join('')}</defs>`;
-
-  yTickVals.forEach(tv => {
-    const y = yOf(tv);
-    const dash = tv === 0 ? '' : ' stroke-dasharray="4 3"';
-    svg += `<line x1="${PL}" y1="${y}" x2="${VW-PR}" y2="${y}" stroke="var(--border)" stroke-width="1"${dash}/>`;
-    svg += `<text x="${PL-8}" y="${y+4}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtFn(tv)}</text>`;
-  });
-
-  const step = N <= 12 ? 1 : Math.ceil(N / 12);
-  labels.forEach((lb, i) => {
-    if (i % step !== 0 && i !== N-1) return;
-    const x = xOf(i);
-    const display = N > 20 ? lb.slice(5) : lb;
-    svg += `<text x="${x}" y="${VH-6}" text-anchor="middle" font-size="${N > 20 ? 9 : 11.5}" font-weight="600" fill="var(--muted)">${display}</text>`;
-  });
-
-  series.forEach((s, si) => {
-    if (s.points.length < 2) return;
-    const ptStr = s.points.map((v,i) => `${xOf(i)},${yOf(v)}`).join(' ');
-    const areaD = `M${xOf(0)},${PT+cH} L${s.points.map((v,i)=>`${xOf(i)},${yOf(v)}`).join(' ')} L${xOf(N-1)},${PT+cH} Z`;
-    svg += `<path d="${areaD}" fill="url(#trGradG${si})"/>`;
-    svg += `<polyline points="${ptStr}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-    if (N <= 30) {
-      s.points.forEach((v, i) => {
-        svg += `<circle cx="${xOf(i)}" cy="${yOf(v)}" r="${N > 10 ? 3 : 5}" fill="var(--card)" stroke="${s.color}" stroke-width="2.5"/>`;
-      });
-    }
-  });
-
-  trTooltipPoints = labels.map((lb, i) => ({
-    date: lb,
-    entries: series.map(s => ({ label: s.label, color: s.color, value: fmtFn(s.points[i]) })),
-  }));
-  const colW = N > 1 ? cW / (N - 1) : cW;
-  labels.forEach((lb, i) => {
-    const rectX = xOf(i) - colW / 2;
-    svg += `<rect class="tr-hit" data-idx="${i}" x="${rectX}" y="${PT}" width="${colW}" height="${cH}" fill="transparent"/>`;
-  });
-
-  svg += '</svg>';
-  return svg;
-}
-
-/* Hides whichever filter select is currently acting as the grouping
-   dimension (Stage in "By Stage" view, Offer in "By Offer" view) since
-   showing all of its values *is* the point of the chart — narrowing it
-   would defeat the split. The other select stays visible as a narrowing
-   filter. trOfferGroup also still depends on vfLoaded (version-level rows
-   must be in before Offer options can populate). */
-function trSyncViewControls() {
-  const stageGroup = document.getElementById('trStageGroup');
-  const offerGroup = document.getElementById('trOfferGroup');
-  if (stageGroup) stageGroup.style.display = trState.view === 'stage' ? 'none' : '';
-  if (offerGroup) offerGroup.style.display = (trState.view !== 'offer' && vfLoaded) ? 'flex' : 'none';
-
-  const metricLabel = document.getElementById('trMetricLabel');
-  if (metricLabel) metricLabel.textContent = trState.view === 'metric' ? 'Metric' : 'Metric (single)';
-}
-
-function renderTrendChart() {
-  /* Every Trends filter handler calls straight into here, so the Stage/
-     Offer dropdowns are rescoped here too — otherwise changing quarter or
-     market would leave them showing options those filters exclude. */
-  trPopulateStageFilter();
-  if (vfLoaded) trPopulateOfferFilter();
-  trSyncViewControls();
-
-  const useDaily = trState.gran === 'daily' && trDailyRows().length > 0;
-  const metrics  = trState.metrics;
-
-  let series, svg, resultNote = '';
-  if (trState.view === 'stage' || trState.view === 'offer') {
-    const m = TR_METRICS.find(x => x.key === metrics[0]);
-    const built = trBuildGroupedSeries(metrics[0], trState.view, useDaily);
-    series = built.series;
-    svg    = trBuildGroupedSvg(series, m.fmt);
-    const dimLabel = trState.view === 'stage' ? 'stages' : 'offers';
-    resultNote = built.omitted > 0
-      ? `Showing top ${built.series.length} of ${built.totalGroups} ${dimLabel} by ${m.label}`
-      : `Showing all ${built.totalGroups} ${dimLabel} by ${m.label}`;
-  } else if (metrics.length === 1) {
-    const m = TR_METRICS.find(x => x.key === metrics[0]);
-    series  = trBuildSeries(metrics[0], useDaily);
-    svg     = trBuildSvg(series, m.fmt, m.direction);
-    resultNote = `${series.length} ${series.length === 1 ? 'series' : 'series'} · ${(series[0]?.labels || []).length} data points`;
-  } else {
-    series = trBuildMultiSeries(metrics, useDaily);
-    svg    = trBuildMultiSvg(series);
-    resultNote = `${series.length} metrics · ${(series[0]?.labels || []).length} data points`;
-  }
-
-  document.getElementById('trChartArea').innerHTML = svg;
-
-  document.getElementById('trLegend').innerHTML = series.map(s =>
-    `<div class="tr-legend-item">
-      <div class="tr-legend-dot" style="background:${s.color}"></div>
-      ${s.label}
-    </div>`).join('');
-
-  const resultBar = document.getElementById('trResultBar');
-  if (resultBar) resultBar.textContent = resultNote;
-
-  renderTrendSummaryTable();
-}
-
-function renderTrends() {
-  renderMetricPills();
-  renderTrendChart();
-
-  if (!trDailyAttempted) {
-    trDailyAttempted = true;
-    tryLoadTrendDailyData();
-  }
-}
-
-async function tryLoadTrendDailyData() {
-  if (!CURRENT_USER) return;
-  const dateFields = ['Date Breakdown', 'Date', 'Report Date', 'Day'];
-
-  for (const field of dateFields) {
-    try {
-      const rows = await bqQuery(`
-        SELECT
-          CAST(\`${field}\` AS STRING) as day,
-          \`Flight\` as q,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          SUM(\`Total Ads Requested\`) as imps,
-          SUM(\`Clicks\`) as clicks,
-          SAFE_DIVIDE(SUM(\`Clicks\`), SUM(\`Total Ads Requested\`)) as ctr,
-          SUM(\`CKT_bNON_HISPANIC_ORDER Count\`) as gmOrd,
-          SUM(\`Total Cost\`) as spend
-        FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4')
-        GROUP BY day, q, mkt
-        ORDER BY day
-      `);
-
-      if (rows && rows.length > 0) {
-        trDailyData = rows.map(r => ({
-          day:    r.day,
-          q:      r.q,
-          mkt:    r.mkt,
-          imps:   Number(r.imps)   || 0,
-          clicks: Number(r.clicks) || 0,
-          ctr:    Number(r.ctr)    || 0,
-          gmOrd:  Number(r.gmOrd)  || 0,
-          spend:  Number(r.spend)  || 0,
-        }));
-        trDailyLoaded = true;
-
-        /* Show granularity toggle */
-        const toggle = document.getElementById('trGranToggle');
-        if (toggle) toggle.style.display = '';
-
-        /* Set up date-range bounds from the loaded data (group itself stays
-           hidden until the user switches to Daily) */
-        const days = [...new Set(trDailyData.map(r => r.day))].sort();
-        const fromInput = document.getElementById('trDateFrom');
-        const toInput   = document.getElementById('trDateTo');
-        if (fromInput && toInput && days.length) {
-          fromInput.min = toInput.min = days[0];
-          fromInput.max = toInput.max = days[days.length - 1];
-        }
-
-        const notice = document.getElementById('trDailyNotice');
-        if (notice) {
-          notice.style.display = '';
-          notice.textContent   = `Daily data loaded via "${field}" column — ${trDailyData.length} rows. Use the Quarterly / Daily toggle above to switch views.`;
-        }
-        return;
-      }
-    } catch(e) { /* try next field name */ }
-  }
-
-  /* All field names failed */
-  const notice = document.getElementById('trDailyNotice');
-  if (notice) {
-    notice.style.display = '';
-    notice.innerHTML = `Daily view unavailable — no date column found in <code>deliveries_view</code>. Ask your data team to expose a <code>Date</code> or <code>Date Breakdown</code> field. Showing quarterly data only.`;
-  }
-}
-
-/* ── Trends chart hover tooltip ──────────────────────────────
-   trChartArea's innerHTML is replaced on every render, so listeners are
-   delegated on the stable container rather than the SVG hit-rects
-   themselves; trTooltipPoints is refreshed by trBuildSvg each render. */
-const trChartAreaEl = document.getElementById('trChartArea');
-const trTooltipEl   = document.getElementById('trTooltip');
-
-trChartAreaEl.addEventListener('mousemove', e => {
-  const hit = e.target.closest('.tr-hit');
-  if (!hit) { trTooltipEl.style.display = 'none'; return; }
-  const data = trTooltipPoints[Number(hit.dataset.idx)];
-  if (!data) { trTooltipEl.style.display = 'none'; return; }
-
-  trTooltipEl.innerHTML = `
-    <div class="tr-tooltip-date">${data.date}</div>
-    ${data.entries.map(en => `
-      <div class="tr-tooltip-row">
-        <span class="tr-tooltip-dot" style="background:${en.color}"></span>
-        <span>${en.label}</span>
-        <span class="tr-tooltip-val">${en.value}</span>
-      </div>`).join('')}
-  `;
-  trTooltipEl.style.display = 'block';
-
-  const pad = 14;
-  let left = e.clientX + pad;
-  let top  = e.clientY + pad;
-  const tw = trTooltipEl.offsetWidth, th = trTooltipEl.offsetHeight;
-  if (left + tw > window.innerWidth)  left = e.clientX - tw - pad;
-  if (top  + th > window.innerHeight) top  = e.clientY - th - pad;
-  trTooltipEl.style.left = `${left}px`;
-  trTooltipEl.style.top  = `${top}px`;
-});
-
-trChartAreaEl.addEventListener('mouseleave', () => {
-  trTooltipEl.style.display = 'none';
-});
-
-/* View toggle — "By Metric" keeps the existing multi-metric overlay;
-   "By Stage"/"By Offer" split a single metric into one line per Stage or
-   Offer value. Switching into a grouped view resets that dimension's own
-   filter back to "all" (it's now the thing being charted, not narrowed)
-   and collapses the metric selection to one, since grouped mode is
-   necessarily single-metric. */
-document.getElementById('trViewToggle').addEventListener('click', e => {
-  const btn = e.target.closest('[data-view]');
-  if (!btn) return;
-  trState.view = btn.dataset.view;
-  document.querySelectorAll('#trViewToggle button').forEach(b => b.classList.toggle('active', b===btn));
-
-  if (trState.view === 'stage') trState.stage = 'all';
-  if (trState.view === 'offer') trState.offer = 'all';
-  if (trState.view !== 'metric' && trState.metrics.length > 1) trState.metrics = [trState.metrics[0]];
-
-  renderMetricPills();
-  renderTrendChart();
-});
-
-document.getElementById('trMktFilter').addEventListener('click', e => {
-  const btn = e.target.closest('[data-mkt]');
-  if (!btn) return;
-  trState.mkt = btn.dataset.mkt;
-  document.querySelectorAll('#trMktFilter button').forEach(b => b.classList.toggle('active', b===btn));
-  renderTrendChart();
-});
-
-/* Quarter filter is multi-select — each button toggles independently,
-   with at least one quarter always kept selected (shared toggleQuarter). */
-document.getElementById('trQuarterFilter').addEventListener('click', e => {
-  const btn = e.target.closest('[data-q]');
-  if (!btn) return;
-  const next = toggleQuarter(trState.quarters, btn.dataset.q);
-  if (!next) return; // keep at least one selected
-  trState.quarters = next;
-  btn.classList.toggle('active', trState.quarters.includes(btn.dataset.q));
-  renderTrendChart();
-});
-
-document.getElementById('trGranToggle').addEventListener('click', e => {
-  const btn = e.target.closest('[data-gran]');
-  if (!btn) return;
-  trState.gran = btn.dataset.gran;
-  document.querySelectorAll('#trGranToggle button').forEach(b => b.classList.toggle('active', b===btn));
-  const rangeGroup = document.getElementById('trDateRangeGroup');
-  if (rangeGroup) rangeGroup.style.display = trState.gran === 'daily' ? '' : 'none';
-  renderTrendChart();
-});
-
-document.getElementById('trStageFilter').addEventListener('change', e => {
-  trState.stage = e.target.value;
-  renderTrendChart();
-});
-document.getElementById('trOfferFilter').addEventListener('change', e => {
-  trState.offer = e.target.value;
-  renderTrendChart();
-});
-registerAttrFilters('tr', trState, () => renderTrendChart());
-
-document.getElementById('trDateFrom').addEventListener('change', e => {
-  trState.dateFrom = e.target.value || null;
-  renderTrendChart();
-});
-document.getElementById('trDateTo').addEventListener('change', e => {
-  trState.dateTo = e.target.value || null;
-  renderTrendChart();
-});
-document.getElementById('trDateRangeClear').addEventListener('click', () => {
-  trState.dateFrom = null;
-  trState.dateTo   = null;
-  document.getElementById('trDateFrom').value = '';
-  document.getElementById('trDateTo').value   = '';
-  renderTrendChart();
-});
-
-const _trPrev = window.__onTabSwitch;
-window.__onTabSwitch = function(tab) {
-  if (tab === 'trends') renderTrends();
-  if (typeof _trPrev === 'function') _trPrev(tab);
-};
 
 /* ═══════════════════════════════════════════════════════════
    MODULE · PIVOT TABLE
@@ -11694,16 +9691,13 @@ async function refreshAllData() {
     setLoadingProgress(85, 'Refreshing daily & version data…');
     anDailyAttempted = false; anDailyLoaded = false; anDailyFailed = false;
     vfAttempted      = false; vfLoaded      = false;
-    trDailyAttempted = false;
     await Promise.all([
       tryLoadStageCreativeDailyData(),
       vfLoadVersionData(),
     ]);
 
     if (typeof renderOverview  === 'function') renderOverview();
-    if (typeof renderAnalytics === 'function') renderAnalytics();
     if (typeof renderPivot     === 'function') renderPivot();
-    if (typeof renderTrends    === 'function') renderTrends();
 
     anSetRefreshStatus(`Last updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
     hideLoading();
