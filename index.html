@@ -2652,6 +2652,52 @@ function signOut() {
    stageCanonicalKey() then maps them onto one name. */
 const BQ_STAGE_SQL = "TRIM(CONCAT(`Segment`, IF(`Sub-Segment` IS NULL OR TRIM(`Sub-Segment`) = '', '', CONCAT(' - ', TRIM(`Sub-Segment`)))))";
 
+/* ── Quarter = when the impression served, not the creative's Flight ──
+   `Flight` in deliveries_view comes from the creative lookup join (keyed on
+   Version Name), so it describes the creative, not the delivery. A Q3
+   creative that kept running in October carried Flight = Q3, which put its
+   October delivery in Q3 and left Q4 with only Q4-named creatives (35% of
+   Q4 orders missing). Every query below buckets by the delivery date
+   instead, and keeps rows the lookup doesn't cover (null Segment / Creative
+   Offer Name) as "Unmapped" rather than dropping them — dropping them is
+   what made the One-Sheeter's header disagree with its own tables. Falls
+   back to `Flight` only if no date column can be found. */
+const CAMPAIGN_YEAR = 2026;
+const BQ_DATE_FIELDS = ['Date Breakdown', 'Date', 'Report Date', 'Day'];
+const UNMAPPED_STAGE = 'Unmapped';
+const UNMAPPED_CREATIVE = 'Unmapped (not in lookup)';
+const BQ_STAGE_ALL_SQL = `COALESCE(NULLIF(${BQ_STAGE_SQL}, ''), '${UNMAPPED_STAGE}')`;
+const BQ_CREATIVE_ALL_SQL = `COALESCE(NULLIF(TRIM(\`Creative Offer Name\`), ''), '${UNMAPPED_CREATIVE}')`;
+let BQ_DATE_FIELD;   // undefined = not probed yet, null = none found
+
+function bqDateExpr(field) {
+  const raw = `CAST(\`${field}\` AS STRING)`;
+  return `COALESCE(SAFE_CAST(SUBSTR(${raw}, 1, 10) AS DATE), SAFE.PARSE_DATE('%m/%d/%Y', ${raw}))`;
+}
+/* { q, where, day } SQL fragments for one date column (or the Flight fallback). */
+function bqPeriodSql(field) {
+  if (!field) return {
+    q: '`Flight`', where: "`Flight` IN ('Q1','Q2','Q3','Q4')", day: null,
+  };
+  const d = bqDateExpr(field);
+  return {
+    q: `CONCAT('Q', CAST(EXTRACT(QUARTER FROM ${d}) AS STRING))`,
+    where: `EXTRACT(YEAR FROM ${d}) = ${CAMPAIGN_YEAR}`,
+    day: `FORMAT_DATE('%Y-%m-%d', ${d})`,
+  };
+}
+async function bqDetectDateField() {
+  if (BQ_DATE_FIELD !== undefined) return BQ_DATE_FIELD;
+  for (const field of BQ_DATE_FIELDS) {
+    try {
+      const rows = await bqQuery(`SELECT ${bqDateExpr(field)} AS d FROM \`crk-dco-dash.reporting_data.deliveries_view\` WHERE \`${field}\` IS NOT NULL LIMIT 1`);
+      if (rows && rows.length && rows[0].d) return (BQ_DATE_FIELD = field);
+    } catch (e) { /* try the next name */ }
+  }
+  console.warn('No delivery date column found in deliveries_view — falling back to Flight for quarters.');
+  return (BQ_DATE_FIELD = null);
+}
+
 async function bqQuery(sql) {
   const res = await fetch('api/bq-query', {
     method: 'POST',
@@ -2681,9 +2727,10 @@ async function gcsFetchObject(name) {
 /* ── Load live data from BigQuery ────────────────────────── */
 async function loadBigQueryData() {
   try {
+    const P = bqPeriodSql(await bqDetectDateField());
     const [qRows, sRows, anStageRows, anCreativeRows] = await Promise.all([
       bqQuery(`
-        SELECT \`Flight\` as quarter,
+        SELECT ${P.q} as quarter,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
@@ -2696,11 +2743,11 @@ async function loadBigQueryData() {
           SUM(\`Total Cost\`) as spend,
           SAFE_DIVIDE(SUM(\`Total Cost\`), NULLIF(SUM(\`Clicks\`), 0)) as cpc
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4')
-        GROUP BY \`Flight\`, mkt
+        WHERE ${P.where}
+        GROUP BY quarter, mkt
       `),
       bqQuery(`
-        SELECT \`Flight\` as quarter, ${BQ_STAGE_SQL} as stage,
+        SELECT ${P.q} as quarter, ${BQ_STAGE_ALL_SQL} as stage,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
@@ -2711,15 +2758,15 @@ async function loadBigQueryData() {
             SUM(\`Total Ads Requested\`)
           ) as lpvr
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
-        GROUP BY \`Flight\`, stage, mkt
-        ORDER BY \`Flight\`, imps DESC
+        WHERE ${P.where}
+        GROUP BY quarter, stage, mkt
+        ORDER BY quarter, imps DESC
       `),
       bqQuery(`
         SELECT
-          \`Flight\` as q,
+          ${P.q} as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          ${BQ_STAGE_SQL} as stage,
+          ${BQ_STAGE_ALL_SQL} as stage,
           SAFE_DIVIDE(SUM(\`Total Ads Requested\`), NULLIF(SUM(\`Cookie ID Reach: Total Ad Reach\`), 0)) as freq,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
@@ -2736,16 +2783,16 @@ async function loadBigQueryData() {
           SUM(\`Media Cost\`) as mediaCost,
           SAFE_DIVIDE(SUM(\`Total Cost\`), NULLIF(SUM(\`Clicks\`), 0)) as cpc
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
+        WHERE ${P.where}
         GROUP BY q, mkt, stage
         ORDER BY imps DESC
       `),
       bqQuery(`
         SELECT
-          \`Flight\` as q,
+          ${P.q} as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          ${BQ_STAGE_SQL} as stage,
-          \`Creative Offer Name\` as creative,
+          ${BQ_STAGE_ALL_SQL} as stage,
+          ${BQ_CREATIVE_ALL_SQL} as creative,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT CAST(\`Version ID\` AS STRING) IGNORE NULLS LIMIT 500), ' ') as versionIds,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT CAST(\`Creative ID\` AS STRING) IGNORE NULLS LIMIT 100), ' ') as creativeIds,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT \`Version\` IGNORE NULLS LIMIT 500), ' ') as versions,
@@ -2753,6 +2800,7 @@ async function loadBigQueryData() {
           SUM(\`Clicks\`) as clicks,
           SAFE_DIVIDE(SUM(\`Clicks\`), SUM(\`Total Ads Requested\`)) as ctr,
           SUM(\`CKT_bNON_HISPANIC_ORDER Count\`) as gmOrd,
+          SUM(\`CKT_bNON_HISPANIC_GLOBAL_RT Count\`) as gmLpv,
           SAFE_DIVIDE(SUM(\`CKT_bNON_HISPANIC_GLOBAL_RT Count\`), SUM(\`Total Ads Requested\`)) as gmLpvr,
           SAFE_DIVIDE(SUM(\`CKT_bNON_HISPANIC_ORDER Count\`), NULLIF(SUM(\`Clicks\`), 0)) as gmCvr,
           SUM(\`Total Cost\`) as spend,
@@ -2760,8 +2808,7 @@ async function loadBigQueryData() {
           SAFE_DIVIDE(SUM(\`Total Cost\`), NULLIF(SUM(\`Clicks\`), 0)) as cpc,
           SAFE_DIVIDE(SUM(\`Total Ads Requested\`), NULLIF(SUM(\`Cookie ID Reach: Total Ad Reach\`), 0)) as freq
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
-          AND \`Creative Offer Name\` IS NOT NULL
+        WHERE ${P.where}
         GROUP BY q, mkt, stage, creative
         ORDER BY imps DESC
       `)
@@ -2845,6 +2892,7 @@ async function loadBigQueryData() {
         clicks:   Number(r.clicks) || 0,
         ctr:      Number(r.ctr)    || 0,
         gmOrd:    Number(r.gmOrd)  || 0,
+        gmLpv:    Number(r.gmLpv)  || 0,
         gmLpvr:   Number(r.gmLpvr) || 0,
         gmCvr:    Number(r.gmCvr)  || 0,
         spend:    Number(r.spend)  || 0,
@@ -2879,17 +2927,19 @@ let anDailyFailed    = false;   // every date field name tried and none worked
 async function tryLoadStageCreativeDailyData() {
   if (!CURRENT_USER || anDailyAttempted) return;
   anDailyAttempted = true;
-  const dateFields = ['Date Breakdown', 'Date', 'Report Date', 'Day'];
+  const detected = await bqDetectDateField();
+  const dateFields = detected ? [detected] : BQ_DATE_FIELDS;
 
   for (const field of dateFields) {
+    const P = bqPeriodSql(field);
     try {
       const [stageRows, creativeRows] = await Promise.all([
         bqQuery(`
           SELECT
-            CAST(\`${field}\` AS STRING) as day,
-            \`Flight\` as q,
+            ${P.day} as day,
+            ${P.q} as q,
             CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-            ${BQ_STAGE_SQL} as stage,
+            ${BQ_STAGE_ALL_SQL} as stage,
             SUM(\`Total Ads Requested\`) as imps,
             SUM(\`Clicks\`) as clicks,
             SUM(\`CKT_bNON_HISPANIC_ORDER Count\`) as gmOrdCount,
@@ -2900,16 +2950,16 @@ async function tryLoadStageCreativeDailyData() {
             SUM(\`Media Cost\`) as mediaCost,
             SUM(\`Cookie ID Reach: Total Ad Reach\`) as reach
           FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-          WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
+          WHERE ${P.where}
           GROUP BY day, q, mkt, stage
         `),
         bqQuery(`
           SELECT
-            CAST(\`${field}\` AS STRING) as day,
-            \`Flight\` as q,
+            ${P.day} as day,
+            ${P.q} as q,
             CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-            ${BQ_STAGE_SQL} as stage,
-            \`Creative Offer Name\` as creative,
+            ${BQ_STAGE_ALL_SQL} as stage,
+            ${BQ_CREATIVE_ALL_SQL} as creative,
             TRIM(\`Site\`) as site,
             SUM(\`Total Ads Requested\`) as imps,
             SUM(\`Clicks\`) as clicks,
@@ -2919,8 +2969,7 @@ async function tryLoadStageCreativeDailyData() {
             SUM(\`Media Cost\`) as mediaCost,
             SUM(\`Cookie ID Reach: Total Ad Reach\`) as reach
           FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-          WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
-            AND \`Creative Offer Name\` IS NOT NULL
+          WHERE ${P.where}
           GROUP BY day, q, mkt, stage, creative, site
         `),
       ]);
@@ -2999,6 +3048,15 @@ function aggStageRawRows(rows) {
 
 /* bySite keeps Site as a grouping key (Pivot's Site dimension); everyone
    else rolls sites together. */
+/* GM landing-page visits on a row as a count. Uses the raw count when the
+   row carries one: back-deriving it from the rate (gmLpvr × imps) loses
+   view-through visits attributed to rows with zero impressions — about
+   25K Q4 visits from creatives that had stopped serving. Rows without a
+   count (static fallback data, manual uploads) fall back to the rate. */
+function rowGmLpv(r) {
+  return r.gmLpv != null ? r.gmLpv : (r.gmLpvr || 0) * (r.imps || 0);
+}
+
 function aggCreativeRawRows(rows, bySite) {
   const groups = new Map();
   rows.forEach(r => {
@@ -3016,6 +3074,7 @@ function aggCreativeRawRows(rows, bySite) {
     imps: g.imps, clicks: g.clicks,
     ctr:    g.imps   ? g.clicks/g.imps       : 0,
     gmOrd:  g.gmOrdCount,
+    gmLpv:  g.gmLpvCount,
     gmLpvr: g.imps   ? g.gmLpvCount/g.imps   : 0,
     gmCvr:  g.clicks ? g.gmOrdCount/g.clicks : 0,
     spend:  g.spend,
@@ -3049,7 +3108,7 @@ function effectiveCreativeRows(dateFrom, dateTo) {
   if (dateFrom) rows = rows.filter(r => r.day >= dateFrom);
   if (dateTo)   rows = rows.filter(r => r.day <= dateTo);
   const byKey = new Map(aggCreativeRawRows(rows).map(g => [`${g.q}|${g.mkt}|${g.stage}|${g.creative}`, g]));
-  const zero  = { imps:0, clicks:0, ctr:0, gmOrd:0, gmLpvr:0, gmCvr:0, spend:0, mediaCost:0, cpc:0, freq:1 };
+  const zero  = { imps:0, clicks:0, ctr:0, gmOrd:0, gmLpv:0, gmLpvr:0, gmCvr:0, spend:0, mediaCost:0, cpc:0, freq:1 };
   return AN_CREATIVES.map(c => ({ ...c, ...(byKey.get(`${c.q}|${c.mkt}|${c.stage}|${c.creative}`) || zero) }));
 }
 
@@ -5591,15 +5650,16 @@ async function vfLoadVersionData() {
   VF_OFFER_BY_VERSION = probe.map;
 
   try {
+    const P = bqPeriodSql(await bqDetectDateField());
     const rows = await bqQuery(`
       SELECT
-        \`Flight\` as q,
+        ${P.q} as q,
         CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-        ${BQ_STAGE_SQL} as stage,
-        \`Creative Offer Name\` as creative,
+        ${BQ_STAGE_ALL_SQL} as stage,
+        ${BQ_CREATIVE_ALL_SQL} as creative,
         \`${VF_FIELD}\` as version,${VF_METRIC_COLS}
       FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-      WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
+      WHERE ${P.where}
         AND \`${VF_FIELD}\` IS NOT NULL
       GROUP BY q, mkt, stage, creative, version
     `);
@@ -5624,16 +5684,17 @@ async function vfLoadVersionData() {
 async function vfFetchVersionDaily(version) {
   const fields = VF_DATE_FIELD ? [VF_DATE_FIELD] : VF_DATE_FIELDS;
   for (const dateField of fields) {
+    const P = bqPeriodSql(dateField);
     try {
       const rows = await bqQuery(`
         SELECT
-          CAST(\`${dateField}\` AS STRING) as day,
-          \`Flight\` as q,
+          ${P.day} as day,
+          ${P.q} as q,
           CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
-          ${BQ_STAGE_SQL} as stage,
-          \`Creative Offer Name\` as creative,${VF_METRIC_COLS}
+          ${BQ_STAGE_ALL_SQL} as stage,
+          ${BQ_CREATIVE_ALL_SQL} as creative,${VF_METRIC_COLS}
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
-        WHERE \`Flight\` IN ('Q1','Q2','Q3','Q4') AND \`Segment\` IS NOT NULL
+        WHERE ${P.where}
           AND \`${VF_FIELD}\` = ${bqLiteral(version)}
         GROUP BY day, q, mkt, stage, creative
         ORDER BY day
@@ -7551,17 +7612,41 @@ window.__onTabSwitch = tab => {
    otherwise sums each selected quarter's day count — using elapsed days
    so far (not the full quarter length) for whichever quarter is still
    live today, so daily pace isn't understated mid-quarter. */
+/* Last delivery date in the loaded day-level data for quarter q, or null
+   when day-level data isn't loaded. */
+function oneSheetDataEndDate(q) {
+  if (!anDailyLoaded) return null;
+  let max = null;
+  AN_DAILY_CREATIVE_RAW.forEach(r => { if (r.q === q && r.imps > 0 && (!max || r.day > max)) max = r.day; });
+  return max;
+}
+/* The last day quarter q actually has data for: the last delivery date
+   (e.g. Dec 10 when the report runs through Dec 10), capped at the
+   quarter's calendar end. Without day-level data, today for the live
+   quarter and the calendar end otherwise. */
+function oneSheetQuarterEnd(q) {
+  const bounds = TR_QUARTER_BOUNDS[q];
+  if (!bounds) return null;
+  const dataEnd = oneSheetDataEndDate(q);
+  if (dataEnd) return dataEnd < bounds.end ? dataEnd : bounds.end;
+  return trLiveQuarterInfo(q) ? new Date().toISOString().slice(0, 10) : bounds.end;
+}
+
+/* Days of data in the period, used to normalize volume metrics to daily
+   pace. Counts through the last delivery date, not today or the calendar
+   quarter end, so 71 days of Q4 data is paced as 71 days. */
 function oneSheetPeriodDayCount(qKeys, dateFrom, dateTo) {
   if (dateFrom || dateTo) {
+    const lastQ = qKeys[qKeys.length - 1];
+    const dataEnd = oneSheetQuarterEnd(lastQ) || new Date().toISOString().slice(0, 10);
     const from = dateFrom || TR_QUARTER_BOUNDS[qKeys[0]].start;
-    const to   = dateTo   || new Date().toISOString().slice(0, 10);
+    const to   = dateTo && dateTo < dataEnd ? dateTo : dataEnd;
     return trDaysBetween(from, to) + 1;
   }
   return qKeys.reduce((sum, q) => {
     const bounds = TR_QUARTER_BOUNDS[q];
     if (!bounds) return sum;
-    const live = trLiveQuarterInfo(q);
-    return sum + (live ? live.daysLive : trDaysBetween(bounds.start, bounds.end) + 1);
+    return sum + trDaysBetween(bounds.start, oneSheetQuarterEnd(q)) + 1;
   }, 0);
 }
 
@@ -7572,6 +7657,32 @@ function oneSheetDeriveTdor(t) { return t.imps ? (t.gmOrd || 0) / t.imps : 0; }
 /* CPO doesn't exist anywhere in this codebase. Returns null (not 0 or
    Infinity) when there are no orders, so callers render "—". */
 function oneSheetDeriveCpo(spend, gmOrd) { return gmOrd > 0 ? (spend || 0) / gmOrd : null; }
+
+/* Every number on the One-Sheeter — header tiles, % change, funnel
+   table, creative tables, pivot — is summed from the same creative-level
+   rows (oneSheetBuildCreativeRows), so the header, the funnel table's
+   Campaign Total and the pivot's Grand Total always agree. Orders and
+   LP visits are the GM spotlight counts (CKT_bNON_HISPANIC_ORDER /
+   _GLOBAL_RT); rates are summed-then-divided, never averaged. */
+function oneSheetTotalsFromRows(rows) {
+  const t = { imps:0, clicks:0, gmOrd:0, hmOrd:0, spend:0, lpv:0 };
+  rows.forEach(r => {
+    t.imps   += r.imps   || 0;
+    t.clicks += r.clicks || 0;
+    t.gmOrd  += r.gmOrd  || 0;
+    t.spend  += r.spend  || 0;
+    t.lpv    += rowGmLpv(r);
+  });
+  t.lpv    = Math.round(t.lpv);
+  t.ctr    = t.imps   ? t.clicks / t.imps  : 0;
+  t.gmLpvr = t.imps   ? t.lpv    / t.imps  : 0;
+  t.gmCvr  = t.clicks ? t.gmOrd  / t.clicks : 0;
+  t.cpc    = t.clicks ? t.spend  / t.clicks : 0;
+  return t;
+}
+function oneSheetCreativeTotals(qSel, mktSel, dateFrom, dateTo) {
+  return oneSheetTotalsFromRows(oneSheetBuildCreativeRows(qSel, mktSel, dateFrom, dateTo));
+}
 
 function oneSheetFmtDate(iso) {
   return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric', timeZone:'UTC' });
@@ -7596,14 +7707,14 @@ function oneSheetBuildPeriodLabel(qSel, dateFrom, dateTo) {
   const qKeys = normQs(qSel);
   if (qKeys.length > 1) {
     const base = qsLabel(qKeys);
-    return (dateFrom && dateTo) ? `${base} (custom range: ${oneSheetFmtDate(dateFrom)} – ${oneSheetFmtDate(dateTo)})` : base;
+    return (dateFrom && dateTo) ? `${base} (custom range: ${oneSheetFmtDate(dateFrom)} to ${oneSheetFmtDate(dateTo)})` : base;
   }
   const q = qKeys[0], bounds = TR_QUARTER_BOUNDS[q];
   if (!bounds) return q;
-  if (!dateFrom && !dateTo) return `${q}: ${oneSheetFmtDate(bounds.start)} – ${oneSheetFmtDate(bounds.end)}`;
-  const from = dateFrom || bounds.start, to = dateTo || bounds.end;
+  if (!dateFrom && !dateTo) return `${q}: ${oneSheetFmtDate(bounds.start)} to ${oneSheetFmtDate(oneSheetQuarterEnd(q))}`;
+  const from = dateFrom || bounds.start, to = dateTo || oneSheetQuarterEnd(q);
   const remaining = oneSheetMonthsRemaining(to, bounds.end);
-  return `${q}: ${oneSheetFmtDate(from)} – ${oneSheetFmtDate(to)}${remaining ? ` (${remaining} remaining)` : ''}`;
+  return `${q}: ${oneSheetFmtDate(from)} to ${oneSheetFmtDate(to)}${remaining ? ` (${remaining} remaining)` : ''}`;
 }
 
 /* The 3 calendar-month [start, end] ranges within a quarter (always 3,
@@ -7635,7 +7746,7 @@ function oneSheetMonthlyPacedTotals(q, mktSel) {
   if (!anDailyLoaded) return null;
   const cpcs = [], cpos = [];
   oneSheetQuarterMonthRanges(q).forEach(month => {
-    const t = computeTotals([q], mktSel, month.start, month.end);
+    const t = oneSheetCreativeTotals([q], mktSel, month.start, month.end);
     if (t.clicks > 0) cpcs.push(t.spend / t.clicks);
     const cpo = oneSheetDeriveCpo(t.spend, t.gmOrd);
     if (cpo != null) cpos.push(cpo);
@@ -7651,13 +7762,13 @@ function oneSheetMonthlyPacedTotals(q, mktSel) {
 function oneSheetPrevSegmentsMonthlyPaced(prevQ, mktSel) {
   const map = new Map();
   if (!anDailyLoaded) {
-    const rows = effectiveStageRows(null, null).filter(r => r.q === prevQ && (mktSel === 'all' || r.mkt === mktSel));
+    const rows = oneSheetBuildCreativeRows([prevQ], mktSel, null, null);
     oneSheetAggregateSegments(rows).forEach(s => map.set(stageCanonicalKey(s.stage), { cpc: s.cpc, cpo: s.cpo }));
     return map;
   }
   const perSegment = new Map(); // canonicalKey -> { cpcs:[], cpos:[] }
   oneSheetQuarterMonthRanges(prevQ).forEach(month => {
-    const rows = effectiveStageRows(month.start, month.end).filter(r => r.q === prevQ && (mktSel === 'all' || r.mkt === mktSel));
+    const rows = oneSheetBuildCreativeRows([prevQ], mktSel, month.start, month.end);
     oneSheetAggregateSegments(rows).forEach(s => {
       const key = stageCanonicalKey(s.stage);
       if (!perSegment.has(key)) perSegment.set(key, { cpcs: [], cpos: [] });
@@ -7698,8 +7809,8 @@ function oneSheetResolveComparison(qSel, mktSel, dateFrom, dateTo) {
     prevQ = qKeys[0]; // earliest — toggleQuarter() always keeps ovQs in Q1<Q2<Q3 order
   }
 
-  const current  = computeTotals(qKeys, mktSel, dateFrom, dateTo);
-  const previous = computeTotals([prevQ], mktSel, null, null);
+  const current  = oneSheetCreativeTotals(qKeys, mktSel, dateFrom, dateTo);
+  const previous = oneSheetCreativeTotals([prevQ], mktSel, null, null);
 
   const currentDays  = oneSheetPeriodDayCount(qKeys, dateFrom, dateTo);
   const previousDays = oneSheetPeriodDayCount([prevQ], null, null);
@@ -7741,7 +7852,7 @@ function oneSheetAggregateSegments(rows) {
     if (!groups.has(r.stage)) groups.set(r.stage, { stage:r.stage, imps:0, clicks:0, gmOrd:0, spend:0, _lpvWt:0 });
     const g = groups.get(r.stage);
     g.imps += r.imps; g.clicks += r.clicks; g.gmOrd += (r.gmOrd||0);
-    g.spend += (r.spend||0); g._lpvWt += (r.imps||0) * (r.gmLpvr||0);
+    g.spend += (r.spend||0); g._lpvWt += rowGmLpv(r);
   });
   return [...groups.values()].map(g => ({
     stage: g.stage, imps: g.imps, clicks: g.clicks, gmOrd: g.gmOrd, spend: g.spend,
@@ -7786,9 +7897,7 @@ function oneSheetStageSortKey(stage) {
 
 function oneSheetBuildFunnelRows(qSel, mktSel, dateFrom, dateTo) {
   const qKeys = normQs(qSel);
-  const curRows = effectiveStageRows(dateFrom, dateTo)
-    .filter(r => qKeys.includes(r.q) && (mktSel === 'all' || r.mkt === mktSel));
-  const curSeg = oneSheetAggregateSegments(curRows);
+  const curSeg = oneSheetAggregateSegments(oneSheetBuildCreativeRows(qKeys, mktSel, dateFrom, dateTo));
 
   const cmp = oneSheetResolveComparison(qSel, mktSel, dateFrom, dateTo);
   let prevByStage = new Map();
@@ -7824,6 +7933,14 @@ function oneSheetBuildCreativeRows(qSel, mktSel, dateFrom, dateTo) {
 /* Matches the reference one-sheeter's own stated "<25K imps" low-scale
    threshold for the CPO table's asterisk footnote. */
 const ONESHEET_LOW_SAMPLE_IMPS = 25000;
+
+/* Rate rankings (CTR, LPVR) only consider creatives with at least
+   ONESHEET_LOW_SAMPLE_IMPS impressions — otherwise a 1.8K-impression test
+   creative with 3 clicks tops the CTR list and drives a "scale it"
+   recommendation. */
+function oneSheetVolumeQualified(rows) {
+  return rows.filter(r => (r.imps || 0) >= ONESHEET_LOW_SAMPLE_IMPS);
+}
 
 function oneSheetTopN(rows, sortKey, n = 5) {
   return [...rows].sort((a, b) => (b[sortKey]||0) - (a[sortKey]||0)).slice(0, n);
@@ -7866,7 +7983,8 @@ function oneSheetDraftInsights(model) {
   if (comparison) {
     const d = comparison.deltas;
     const dir = v => v >= 0 ? 'up' : 'down';
-    insights.push(`<strong>Order Momentum:</strong> ${FMT.num(current.gmOrd)} orders this period, daily pace ${dir(d.gmOrd)} ${Math.abs(d.gmOrd*100).toFixed(0)}% vs. ${comparison.prevQ}, with CVR ${dir(d.gmCvr)} ${Math.abs(d.gmCvr*100).toFixed(0)}% (${FMT.pct2(comparison.previous.gmCvr)} → ${FMT.pct2(current.gmCvr)}).`);
+    const joiner = dir(d.gmOrd) === dir(d.gmCvr) ? 'and' : 'but';
+    insights.push(`<strong>Order Momentum:</strong> ${FMT.num(current.gmOrd)} orders this period. The daily pace is ${dir(d.gmOrd)} ${Math.abs(d.gmOrd*100).toFixed(0)}% vs. ${comparison.prevQ}, ${joiner} CVR is ${dir(d.gmCvr)} ${Math.abs(d.gmCvr*100).toFixed(0)}% (${FMT.pct2(comparison.previous.gmCvr)} → ${FMT.pct2(current.gmCvr)}).`);
     if (Math.abs(d.gmLpvr) >= 0.05) {
       insights.push(`<strong>LPVR ${dir(d.gmLpvr)==='up'?'Up':'Down'}:</strong> Landing Page View Rate moved from ${FMT.pct2(comparison.previous.gmLpvr)} (${comparison.prevQ}) to ${FMT.pct2(current.gmLpvr)} this period (${d.gmLpvr>=0?'+':''}${(d.gmLpvr*100).toFixed(0)}%).`);
     }
@@ -7874,13 +7992,13 @@ function oneSheetDraftInsights(model) {
       // Reuses the same (month-weighted-average, when available) previous
       // CPO already computed for the comparison box, so this bullet's
       // dollar figure always matches what the %Δ CPO tile is based on.
-      insights.push(`<strong>Cost per Order ${d.cpo<=0?'Down':'Up'} ${Math.abs(d.cpo*100).toFixed(0)}%:</strong> campaign CPO moved from $${comparison.prevCpoMonthlyPaced.toFixed(2)} (${comparison.prevQ}) to $${model.cpo!=null?model.cpo.toFixed(2):'N/A'} this period.`);
+      insights.push(`<strong>Cost per Order ${d.cpo<=0?'Down':'Up'} ${Math.abs(d.cpo*100).toFixed(0)}%:</strong> campaign CPO moved from $${comparison.prevCpoMonthlyPaced.toFixed(2)} (${comparison.prevQ}${comparison.isMonthlyPaced ? ', monthly-paced' : ''}) to $${model.cpo!=null?model.cpo.toFixed(2):'N/A'} this period.`);
     }
   }
 
   const byOrd = [...creatives].sort((a,b)=>(b.gmOrd||0)-(a.gmOrd||0));
-  const byCtr = [...creatives].sort((a,b)=>(b.ctr||0)-(a.ctr||0));
-  const byLpvr = [...creatives].sort((a,b)=>(b.gmLpvr||0)-(a.gmLpvr||0));
+  const byCtr = oneSheetVolumeQualified(creatives).sort((a,b)=>(b.ctr||0)-(a.ctr||0));
+  const byLpvr = oneSheetVolumeQualified(creatives).sort((a,b)=>(b.gmLpvr||0)-(a.gmLpvr||0));
   const topOrd = byOrd[0], topCtr = byCtr[0], topLpvr = byLpvr[0];
 
   if (topOrd) insights.push(`<strong>Top Order Driver:</strong> &ldquo;${esc(offerLabel(topOrd.creative))}&rdquo; (${esc(stageLabel(topOrd.stage))}) led with <strong>${FMT.num(topOrd.gmOrd)} orders</strong> on ${FMT.abbr(topOrd.imps)} impressions.`);
@@ -7909,7 +8027,7 @@ function oneSheetDraftRecommendations(model) {
   const highestImpsSeg = [...funnelRows].sort((a,b)=>b.imps-a.imps)[0];
   if (highestImpsSeg) recs.push(`Refresh creative variety in <strong>${esc(stageLabel(highestImpsSeg.stage))}</strong> (the highest-delivery segment) to stay ahead of fatigue.`);
 
-  const byCtr = [...creatives].sort((a,b)=>(b.ctr||0)-(a.ctr||0));
+  const byCtr = oneSheetVolumeQualified(creatives).sort((a,b)=>(b.ctr||0)-(a.ctr||0));
   const topCtr = byCtr[0];
   if (topCtr && (!topOrd || topCtr.creative !== topOrd.creative)) recs.push(`Scale <strong>&ldquo;${esc(offerLabel(topCtr.creative))}&rdquo;</strong> (highest CTR) to additional placements; strong click intent suggests good offer-message fit.`);
 
@@ -8133,7 +8251,7 @@ function oneSheetRenderFunnelFootnote(model) {
   }
   if (cmp) {
     const methodology = cmp.isMonthlyPaced
-      ? `${esc(cmp.prevQ)} CPC/CPO are monthly-paced averages (each month weighted equally) for a fairer comparison against ${oneSheetHumanizeDuration(cmp.currentDays)} of data.`
+      ? `${esc(cmp.prevQ)} CPC/CPO are monthly-paced averages (each month weighted equally) for a fairer comparison against ${cmp.currentDays} days of data.`
       : `${esc(cmp.prevQ)} CPC/CPO reflect full-quarter totals per segment (day-level data wasn't available to compute a monthly-paced average).`;
     lines.push(`${methodology} Dashes mean no clicks or orders were recorded, or the segment wasn't trafficked in ${esc(cmp.prevQ)}.`);
   } else {
@@ -8196,30 +8314,16 @@ function oneSheetRenderComparisonBox(model) {
   return `<div class="section-label">% Change vs. ${esc(cmp.prevQ)}</div><div class="delta-bar">${tiles}</div>${oneSheetRenderComparisonFootnote(model)}`;
 }
 
-/* Expresses a day count as a natural, roughly-scaled unit — weeks for
-   short spans, months for anything long enough that "weeks" would read
-   oddly (a full quarter is always ~90 days, so this reliably renders as
-   "3 months" for the previous-period side). */
-function oneSheetHumanizeDuration(days) {
-  if (days >= 60) {
-    const months = Math.round(days / 30.44);
-    return `${months} month${months === 1 ? '' : 's'}`;
-  }
-  if (days >= 10) {
-    const weeks = Math.round(days / 7);
-    return `${weeks} week${weeks === 1 ? '' : 's'}`;
-  }
-  return `${days} day${days === 1 ? '' : 's'}`;
-}
-
 function oneSheetRenderComparisonFootnote(model) {
   const cmp = model.comparison;
   if (!cmp) return '';
   const qKeys = normQs(model.qSel);
   const currentLabel = qKeys.length > 1 ? qsLabel(qKeys) : qKeys[0];
-  const currentDuration = oneSheetHumanizeDuration(cmp.currentDays);
-  const previousDuration = oneSheetHumanizeDuration(cmp.previousDays);
-  return `<div class="delta-footnote">*Each percentage compares ${esc(currentLabel)}'s numbers against ${esc(cmp.prevQ)} figures. The general principle: rate metrics compare directly, but volume metrics get normalized to daily pace, since it's ${currentDuration} against ${esc(cmp.prevQ)}'s ${previousDuration} of data.</div>`;
+  const days = n => `${n} day${n === 1 ? '' : 's'}`;
+  const currentDuration = days(cmp.currentDays);
+  const previousDuration = days(cmp.previousDays);
+  const paced = cmp.isMonthlyPaced ? ` ${esc(cmp.prevQ)} CPC/CPO are monthly-paced averages.` : '';
+  return `<div class="delta-footnote">*Each percentage compares ${esc(currentLabel)}'s numbers against ${esc(cmp.prevQ)} figures. Rate metrics compare directly; volume metrics are normalized to daily pace, since it's ${currentDuration} against ${esc(cmp.prevQ)}'s ${previousDuration} of data.${paced}</div>`;
 }
 
 function oneSheetRenderHeaderInner(model) {
@@ -8233,8 +8337,8 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
 
   const topOrders = oneSheetTopN(model.creatives, 'gmOrd');
   const topCpo    = oneSheetTopNByCpo(model.creatives);
-  const topLpvr   = oneSheetTopN(model.creatives.filter(r=>r.gmLpvr>0), 'gmLpvr');
-  const topCtr    = oneSheetTopN(model.creatives.filter(r=>r.ctr>0), 'ctr');
+  const topLpvr   = oneSheetTopN(oneSheetVolumeQualified(model.creatives).filter(r=>r.gmLpvr>0), 'gmLpvr');
+  const topCtr    = oneSheetTopN(oneSheetVolumeQualified(model.creatives).filter(r=>r.ctr>0), 'ctr');
 
   const editable  = opts.autoPrint ? 'false' : 'true';
   model.editable  = editable;
@@ -8362,12 +8466,12 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
     {key:'cpo',   label:'CPO',    fmt:v=>'$'+v.toFixed(2)},
   ], {showQBadge: multiQ})}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: LPVR (Global Spotlight Hits ÷ Impressions)', topLpvr, [
+  ${oneSheetRenderTopTable('Top 5 Creatives: LPVR (Global Spotlight Hits ÷ Impressions, min 25K imps)', topLpvr, [
     {key:'imps',   label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'gmLpvr', label:'LPVR', fmt:v=>FMT.pct2(v)},
   ], {showQBadge: multiQ})}
 
-  ${oneSheetRenderTopTable('Top 5 Creatives: CTR', topCtr, [
+  ${oneSheetRenderTopTable('Top 5 Creatives: CTR (min 25K imps)', topCtr, [
     {key:'imps', label:'Imps', fmt:v=>FMT.abbr(v)},
     {key:'ctr',  label:'CTR',  fmt:v=>FMT.pct(v)},
   ], {showQBadge: multiQ})}
@@ -8408,13 +8512,13 @@ function _generateOneSheet() {
   const dateFrom = typeof ovDateFrom !== 'undefined' ? ovDateFrom : null;
   const dateTo   = typeof ovDateTo   !== 'undefined' ? ovDateTo   : null;
 
-  const current = computeTotals(qSel, mktSel, dateFrom, dateTo);
+  const current = oneSheetCreativeTotals(qSel, mktSel, dateFrom, dateTo);
   const model = {
     qSel, mktSel, dateFrom, dateTo,
     periodLabel: oneSheetBuildPeriodLabel(qSel, dateFrom, dateTo),
     mktLabel: mktSel === 'all' ? 'GM + USH' : mktSel,
     current,
-    lpv:  oneSheetDeriveLpv(current),
+    lpv:  current.lpv,
     tdor: oneSheetDeriveTdor(current),
     cpo:  oneSheetDeriveCpo(current.spend, current.gmOrd),
     comparison: oneSheetResolveComparison(qSel, mktSel, dateFrom, dateTo),
@@ -8578,7 +8682,7 @@ function piCounts(rows) {
   rows.forEach(r => {
     const i = r.imps || 0;
     imps += i; clicks += r.clicks || 0; ord += r.gmOrd || 0;
-    lpvRaw += (r.gmLpvr || 0) * i;
+    lpvRaw += rowGmLpv(r);
     expD += i * (r.piMedianDr || 0) / 1000;
   });
   const lpv    = Math.round(lpvRaw);
@@ -8812,7 +8916,7 @@ function pvAggregate(rows, metric) {
   const hmOrd   = rows.reduce((s,r) => s+(r.hmOrd ||0), 0);
   const spend   = rows.reduce((s,r) => s+(r.spend ||0), 0);
   const mediaCost = rows.reduce((s,r) => s+(r.mediaCost||0), 0);
-  const wGmLp   = rows.reduce((s,r) => s+(r.gmLpvr||0)*(r.imps||0), 0);
+  const wGmLp   = rows.reduce((s,r) => s+rowGmLpv(r), 0);
   const wHmLp   = rows.reduce((s,r) => s+(r.hmLpvr||0)*(r.imps||0), 0);
   const wGmTd   = rows.reduce((s,r) => s+(r.gmTdor||0)*(r.imps||0), 0);
   const wFreq   = rows.reduce((s,r) => s+(r.freq  ||1)*(r.imps||0), 0);
