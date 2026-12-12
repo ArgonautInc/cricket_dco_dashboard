@@ -1836,6 +1836,9 @@ svg { display: block; }
           <button class="btn-ghost btn-sm" id="downloadOneSheeterBtn" onclick="generateOneSheet()" title="Download One-Sheeter" style="display:flex;align-items:center;gap:6px;padding:7px 14px;font-size:13px">
             <svg-icon name="print" size="14"></svg-icon> One-Sheeter
           </button>
+          <button class="btn-ghost btn-sm" id="exportUnmappedBtn" title="Download an .xlsx of every Flashtalking version that delivered in the selected quarter(s)/market/date range but has no Segment or Creative Offer Name in the creative lookup (the One-Sheeter's &quot;Unmapped&quot; rows)" style="display:flex;align-items:center;gap:6px;padding:7px 14px;font-size:13px">
+            <svg-icon name="download" size="14"></svg-icon> Unmapped Versions
+          </button>
         </div>
       </div>
 
@@ -8626,6 +8629,138 @@ function _showOneSheeter(model, previewHtml) {
 }
 
 document.getElementById('downloadOneSheeterBtn').addEventListener('click', generateOneSheet);
+
+/* ── Unmapped versions export ─────────────────────────────
+   The One-Sheeter folds every delivery row the creative lookup doesn't
+   cover into one "Unmapped" line, so the version names never reach the
+   page. This queries them straight from deliveries_view, scoped to the
+   Overview's current Quarter / Market / Date Range filters, as a worklist
+   of versions to add to creative_lookup. */
+async function unmappedVersionField() {
+  if (VF_FIELD) return VF_FIELD;
+  for (const field of CF_VERSION_FIELDS) {
+    try {
+      await bqQuery(`SELECT \`${field}\` FROM \`crk-dco-dash.reporting_data.deliveries_view\` LIMIT 1`);
+      return field;
+    } catch (e) { /* try the next name */ }
+  }
+  return null;
+}
+
+async function exportUnmappedVersions() {
+  const btn = document.getElementById('exportUnmappedBtn');
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.textContent = 'Exporting…';
+  try {
+    const qSel = ovQs.length ? ovQs : [...ALL_QS];
+    const [dateField, verField] = await Promise.all([bqDetectDateField(), unmappedVersionField()]);
+    if (!dateField) throw new Error('No delivery date column found in deliveries_view, so unmapped rows can\'t be placed in a quarter.');
+    if (!verField)  throw new Error('No version column found in deliveries_view (tried ' + CF_VERSION_FIELDS.join(', ') + ').');
+
+    const P = bqPeriodSql(dateField);
+    const mktSql = "CASE WHEN `Strategy` LIKE '%USH%' THEN 'USH' ELSE 'GM' END";
+    const where = [
+      P.where,
+      `${P.q} IN (${qSel.map(bqLiteral).join(', ')})`,
+      `(${BQ_STAGE_ALL_SQL} = '${UNMAPPED_STAGE}' OR ${BQ_CREATIVE_ALL_SQL} = '${UNMAPPED_CREATIVE}')`,
+    ];
+    if (ovMkt !== 'all') where.push(`${mktSql} = ${bqLiteral(ovMkt)}`);
+    if (ovDateFrom) where.push(`${P.day} >= ${bqLiteral(ovDateFrom)}`);
+    if (ovDateTo)   where.push(`${P.day} <= ${bqLiteral(ovDateTo)}`);
+
+    const rows = await bqQuery(`
+      SELECT
+        \`${verField}\` as version,
+        ${P.q} as q,
+        ${mktSql} as mkt,
+        TRIM(\`Site\`) as site,
+        \`Strategy\` as strategy,
+        NULLIF(${BQ_STAGE_SQL}, '') as segment,
+        NULLIF(TRIM(\`Creative Offer Name\`), '') as offer,
+        MIN(${P.day}) as firstDay,
+        MAX(${P.day}) as lastDay,
+        SUM(\`Total Ads Requested\`) as imps,
+        SUM(\`Clicks\`) as clicks,
+        SUM(\`CKT_bNON_HISPANIC_GLOBAL_RT Count\`) as gmLpv,
+        SUM(\`CKT_bNON_HISPANIC_ORDER Count\`) as gmOrd,
+        SUM(\`CKT_bHISPANIC_ORDER Count\`) as hmOrd,
+        SUM(\`Total Cost\`) as spend
+      FROM \`crk-dco-dash.reporting_data.deliveries_view\`
+      WHERE ${where.join('\n        AND ')}
+      GROUP BY 1, 2, 3, 4, 5, 6, 7
+    `);
+    if (!rows || !rows.length) { alert('No unmapped versions delivered in the selected period — everything is in the lookup.'); return; }
+
+    const num = v => Number(v) || 0;
+    const missing = r => !r.segment && !r.offer ? 'Segment + Offer Name'
+                       : !r.segment ? 'Segment' : 'Creative Offer Name';
+    const detail = rows.map(r => ({
+      version: r.version == null || r.version === '' ? '(blank version name)' : String(r.version),
+      q: r.q, mkt: r.mkt, site: r.site || '', strategy: r.strategy || '',
+      segment: r.segment || '', offer: r.offer || '', missing: missing(r),
+      firstDay: r.firstDay || '', lastDay: r.lastDay || '',
+      imps: num(r.imps), clicks: num(r.clicks), gmLpv: num(r.gmLpv),
+      gmOrd: num(r.gmOrd), hmOrd: num(r.hmOrd), spend: num(r.spend),
+    })).sort((a, b) => b.imps - a.imps);
+
+    /* One row per version for the worklist; detail keeps the site/strategy split. */
+    const byVer = new Map();
+    detail.forEach(d => {
+      let v = byVer.get(d.version);
+      if (!v) byVer.set(d.version, v = { version: d.version, missing: new Set(), segment: new Set(), offer: new Set(),
+        qs: new Set(), mkts: new Set(), sites: new Set(), firstDay: d.firstDay, lastDay: d.lastDay,
+        imps: 0, clicks: 0, gmLpv: 0, gmOrd: 0, hmOrd: 0, spend: 0 });
+      v.missing.add(d.missing); if (d.segment) v.segment.add(d.segment); if (d.offer) v.offer.add(d.offer);
+      v.qs.add(d.q); v.mkts.add(d.mkt); if (d.site) v.sites.add(d.site);
+      if (d.firstDay && (!v.firstDay || d.firstDay < v.firstDay)) v.firstDay = d.firstDay;
+      if (d.lastDay  && (!v.lastDay  || d.lastDay  > v.lastDay))  v.lastDay  = d.lastDay;
+      ['imps','clicks','gmLpv','gmOrd','hmOrd','spend'].forEach(k => v[k] += d[k]);
+    });
+    const list = s => [...s].sort().join(', ');
+    const versions = [...byVer.values()].sort((a, b) => b.imps - a.imps);
+    const metricHdr = ['Impressions', 'Clicks', 'GM LP Visits', 'GM Orders', 'USH Orders', 'Total Cost'];
+    const metricVals = r => [r.imps, r.clicks, r.gmLpv, r.gmOrd, r.hmOrd, Math.round(r.spend * 100) / 100];
+
+    const sumAoa = [['Version Name', 'Missing in Lookup', 'Segment (if any)', 'Creative Offer Name (if any)', 'Quarter(s)', 'Market(s)', 'Site(s)', 'First Served', 'Last Served', ...metricHdr]];
+    versions.forEach(v => sumAoa.push([v.version, list(v.missing), list(v.segment), list(v.offer), list(v.qs), list(v.mkts), list(v.sites), v.firstDay, v.lastDay, ...metricVals(v)]));
+    const tot = versions.reduce((t, v) => (['imps','clicks','gmLpv','gmOrd','hmOrd','spend'].forEach(k => t[k] += v[k]), t),
+                                { imps: 0, clicks: 0, gmLpv: 0, gmOrd: 0, hmOrd: 0, spend: 0 });
+    sumAoa.push(['Total (' + versions.length + ' versions)', '', '', '', '', '', '', '', '', ...metricVals(tot)]);
+
+    const detAoa = [['Version Name', 'Quarter', 'Market', 'Site', 'Strategy', 'Missing in Lookup', 'Segment (if any)', 'Creative Offer Name (if any)', 'First Served', 'Last Served', ...metricHdr]];
+    detail.forEach(d => detAoa.push([d.version, d.q, d.mkt, d.site, d.strategy, d.missing, d.segment, d.offer, d.firstDay, d.lastDay, ...metricVals(d)]));
+
+    const dateLabel = ovDateFrom || ovDateTo ? `${ovDateFrom || 'start'} to ${ovDateTo || 'end'}` : 'Full quarter(s)';
+    const notes = [
+      ['Unmapped Versions'],
+      ['Versions that delivered but have no Segment and/or Creative Offer Name in creative_lookup. They show as "Unmapped" on the One-Sheeter and Pivot until added to the lookup (and MERGEd into creative_lookup).'],
+      [],
+      ['Quarter(s)', qSel.join(', ')],
+      ['Market', ovMkt === 'all' ? 'GM + USH' : ovMkt],
+      ['Date range', dateLabel],
+      ['Version column', verField],
+      ['Date column', dateField],
+      ['Exported', new Date().toLocaleString('en-US')],
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const sumWs = XLSX.utils.aoa_to_sheet(sumAoa);
+    sumWs['!cols'] = [{ wch: 48 }, { wch: 20 }, { wch: 22 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 28 }, { wch: 12 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(wb, sumWs, 'By Version');
+    const detWs = XLSX.utils.aoa_to_sheet(detAoa);
+    detWs['!cols'] = [{ wch: 48 }, { wch: 8 }, { wch: 8 }, { wch: 20 }, { wch: 36 }];
+    XLSX.utils.book_append_sheet(wb, detWs, 'By Site & Strategy');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(notes), 'Notes');
+    const mktTag = ovMkt === 'all' ? '' : '_' + ovMkt;
+    XLSX.writeFile(wb, `CRKT_Unmapped_Versions_${qSel.join('')}${mktTag}_${new Date().toISOString().slice(0,10).replace(/-/g,'')}.xlsx`);
+  } catch (e) {
+    console.error('[Unmapped export]', e);
+    alert('Unmapped versions export failed: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.innerHTML = label;
+  }
+}
+document.getElementById('exportUnmappedBtn').addEventListener('click', exportUnmappedVersions);
 
 /* ── Quarter calendar helpers (used by the One-Sheeter's live-quarter
    pacing). Kept from the retired Trends tab. ──────────────── */
