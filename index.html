@@ -2704,10 +2704,13 @@ async function bqDetectDateField() {
 /* ── Market = the version name's prefix, not Strategy ──
    Flashtalking version names carry the market: ARGC… is General Market,
    DIECHI… is Hispanic Market (shown as "USH" throughout the dashboard).
-   Strategy was the only signal before, and versions whose Strategy didn't
-   say "USH" (notably the ones missing from the creative lookup) were all
-   counted as GM. Strategy is still the fallback for any other prefix. */
+   Other versions fall back to Strategy, where Hispanic shows up either as
+   "USH" or as an HM token (MF_CND_HM, LF_CNV_HM). Checking only "USH" is
+   what counted the unmapped I_ACF_CRI_… HM versions as GM. */
 const MKT_VERSION_PREFIXES = [['DIECHI', 'USH'], ['ARGC', 'GM']];
+/* Strategy fallback: "USH" anywhere, or an HM token (MF_CND_HM, LF_CNV_HM). */
+const MKT_HM_STRATEGY_RE = /USH|(^|_)HM($|_)/i;
+function mktFromStrategy(strategy) { return MKT_HM_STRATEGY_RE.test(String(strategy || '').trim()) ? 'USH' : 'GM'; }
 function mktFromVersion(version) {
   const v = String(version || '').trim().toUpperCase();
   const hit = MKT_VERSION_PREFIXES.find(([p]) => v.startsWith(p));
@@ -2731,7 +2734,7 @@ async function bqDetectVersionField() {
 }
 /* Call after bqDetectVersionField() has resolved. */
 function bqMktSql() {
-  const strategy = "WHEN `Strategy` LIKE '%USH%' THEN 'USH' ELSE 'GM'";
+  const strategy = "WHEN REGEXP_CONTAINS(UPPER(TRIM(`Strategy`)), r'USH|(^|_)HM($|_)') THEN 'USH' ELSE 'GM'";
   if (!BQ_VERSION_FIELD) return `CASE ${strategy} END`;
   const v = `UPPER(TRIM(CAST(\`${BQ_VERSION_FIELD}\` AS STRING)))`;
   const prefixes = MKT_VERSION_PREFIXES.map(([p, m]) => `WHEN STARTS_WITH(${v}, '${p}') THEN '${m}'`).join(' ');
@@ -3332,7 +3335,7 @@ function numCol(row, name) { return Number(row[name]) || 0; }
 function marketFromStrategyCol(row) {
   const byVersion = mktFromVersion(versionOfRow(row));
   if (byVersion) return byVersion;
-  return /USH/i.test(row['Strategy'] || '') ? 'USH' : 'GM';
+  return mktFromStrategy(row['Strategy']);
 }
 
 function quarterIsMissingFromBigQuery(flight) {
