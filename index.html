@@ -2677,15 +2677,25 @@ function bqDateExpr(field) {
   const raw = `CAST(\`${field}\` AS STRING)`;
   return `COALESCE(SAFE_CAST(SUBSTR(${raw}, 1, 10) AS DATE), SAFE.PARSE_DATE('%m/%d/%Y', ${raw}))`;
 }
-/* { q, where, day } SQL fragments for one date column (or the Flight fallback). */
+/* ── Upper funnel is out of scope ──
+   The dashboard covers the DCO mid- and lower-funnel layers only. Upper
+   funnel delivery (Strategy "UF", no version name, ~105M Q4 impressions)
+   is dropped from every delivery query and upload, so it never shows up
+   as an "Unmapped" row or inflates totals and Q3 baselines. */
+const UF_STRATEGY_RE = /^UF($|_)/i;
+function isUpperFunnelStrategy(strategy) { return UF_STRATEGY_RE.test(String(strategy || '').trim()); }
+const BQ_NOT_UF_SQL = "NOT REGEXP_CONTAINS(UPPER(TRIM(IFNULL(`Strategy`, ''))), r'^UF($|_)')";
+
+/* { q, where, day } SQL fragments for one date column (or the Flight fallback).
+   `where` always carries BQ_NOT_UF_SQL. */
 function bqPeriodSql(field) {
   if (!field) return {
-    q: '`Flight`', where: "`Flight` IN ('Q1','Q2','Q3','Q4')", day: null,
+    q: '`Flight`', where: "`Flight` IN ('Q1','Q2','Q3','Q4') AND " + BQ_NOT_UF_SQL, day: null,
   };
   const d = bqDateExpr(field);
   return {
     q: `CONCAT('Q', CAST(EXTRACT(QUARTER FROM ${d}) AS STRING))`,
-    where: `EXTRACT(YEAR FROM ${d}) = ${CAMPAIGN_YEAR}`,
+    where: `EXTRACT(YEAR FROM ${d}) = ${CAMPAIGN_YEAR} AND ${BQ_NOT_UF_SQL}`,
     day: `FORMAT_DATE('%Y-%m-%d', ${d})`,
   };
 }
@@ -3221,7 +3231,7 @@ function parseDeliveryReportCsv(text) {
 function aggregateDeliveryRows(rows, into, dailyInto) {
   rows.forEach(row => {
     const q = quarterFromActivityDate(row.activity_date);
-    if (!q) return;
+    if (!q || isUpperFunnelStrategy(row.placement_strategy ?? row.strategy ?? row['Strategy'])) return;
     const mkt    = marketFromDeliveryRow(row);
     const imps   = Number(row.total_ads_requested) || 0;
     const clicks = Number(row.clicks) || 0;
@@ -3388,7 +3398,7 @@ function aggregateManualPerformanceRows(rows) {
   const groups = {}; // Flight -> raw rows
   rows.forEach(row => {
     const flight = (row['Flight'] || '').trim();
-    if (!flight) return;
+    if (!flight || isUpperFunnelStrategy(row['Strategy'])) return;
     (groups[flight] = groups[flight] || []).push(row);
   });
 
