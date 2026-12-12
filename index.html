@@ -8200,43 +8200,37 @@ function oneSheetRenderInitiativeTable(groups) {
    as page 1 so it follows the Overview's quarters / market / date range. */
 const ONESHEET_PIVOT_LEVELS = ['initiative', 'creative'];
 const ONESHEET_PIVOT_COLS = [
-  { key:'pi',        label:'Pen. Index',   fmt:v => piFmt(v) },  // piFmt is defined later in this script
   { key:'gmLpv',     label:'Global Count', fmt:v => FMT.num(v) },
   { key:'gmOrd',     label:'Order Count',  fmt:v => FMT.num(v) },
   { key:'mediaCost', label:'Media Cost',   fmt:v => '$' + v.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 }) },
   { key:'imps',      label:'Impressions',  fmt:v => FMT.num(v) },
 ];
-/* Creatives within each Initiative are ranked by Penetration Index (each
-   creative indexed against its own funnel stage's median), low volume
-   last; Initiatives themselves stay ordered by impressions. */
+/* Initiatives and the creatives within them are ordered by impressions. */
 function oneSheetBuildInitiativePivot(creatives) {
-  const rows = piAnnotateMedians(creatives).map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative) }));
-  return { rows, tree: pvBuildTree(rows, ONESHEET_PIVOT_LEVELS, 'pi', -1) };
+  const rows = creatives.map(r => ({ ...r, ...creativeAttrs(r.stage, r.creative) }));
+  return { rows, tree: pvBuildTree(rows, ONESHEET_PIVOT_LEVELS, 'imps', -1) };
 }
 function oneSheetPivotCell(c, rows) {
-  if (c.key !== 'pi') return c.fmt(pvAggregate(rows, c.key));
-  const info = piInfo(rows);
-  return piFmt(info.pi) + (info.lowVolume && info.pi != null ? '<sup class="lv">LV</sup>' : '');
+  return c.fmt(pvAggregate(rows, c.key));
 }
 
 function oneSheetRenderPivotPage(model, headerHtml) {
   const p = model.pivot;
   return `<div class="page os-page-2" contenteditable="${model.editable}">
   <div class="os-header">${headerHtml}</div>
-  <div class="section-label">Delivery Pivot: Initiative ▸ Creative (ranked by Penetration Index)</div>
+  <div class="section-label">Delivery Pivot: Initiative ▸ Creative</div>
   <table class="pivot-table">
     <thead><tr><th>Initiative ▸ Creative Offer Name</th>${ONESHEET_PIVOT_COLS.map(c => `<th class="num">${c.label}</th>`).join('')}</tr></thead>
     <tbody>${p.tree.map(n => `<tr class="grp">
         <td>${esc(n.value)}</td>
         ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, n.rows)}</td>`).join('')}
-      </tr>${n.children.map((cn, i) => `<tr class="leaf">
-        <td style="padding-left:24px"><span class="pv-rk">${i + 1}</span>${esc(pvDimValueLabel(cn.key, cn.value))}</td>
+      </tr>${n.children.map(cn => `<tr class="leaf">
+        <td style="padding-left:24px">${esc(pvDimValueLabel(cn.key, cn.value))}</td>
         ${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, cn.rows)}</td>`).join('')}
       </tr>`).join('')}`).join('')}
       <tr class="grand"><td>Grand Total</td>${ONESHEET_PIVOT_COLS.map(c => `<td class="num">${oneSheetPivotCell(c, p.rows)}</td>`).join('')}</tr>
     </tbody>
   </table>
-  <div class="pi-foot">Pen. Index = Buy Flow Penetration Index: buy-flow depth per 1K impressions, 100 = median creative in the same funnel stage (≥${PI_TOP_CUTOFF} top performer, &lt;${PI_UNDER_CUTOFF} underperforming). LV = low volume (under ${FMT.abbr(PI_MIN_IMPS)} imps or ${PI_MIN_EVENTS} events), ranked last. Adapted model: combined landing-page count, no intended-page split yet. Not comparable across funnel stages.</div>
   <div class="os-footer">
     <span>All sites combined · Global Count = GM global landing-page visits · Order Count = GM orders · Media Cost = Flashtalking media cost</span>
     <span>Argonaut</span>
@@ -8467,9 +8461,6 @@ function buildOneSheetHtml(model, headerHtml, insightsHtml, recsHtml, opts) {
   .pivot-table tr.grp td{background:#e9eef3;font-weight:800;font-size:9.5px;border-top:2px solid #cfd8e2}
   .pivot-table tr.leaf td{color:#444;word-break:break-word}
   .pivot-table tr.grand td{background:#f0fbea;font-weight:800;border-top:2px solid #cde8ae}
-  .pivot-table sup.lv{font-size:6.5px;font-weight:700;color:#999;margin-left:2px}
-  .pivot-table .pv-rk{display:inline-block;min-width:14px;color:#bbb;font-weight:800;margin-right:4px}
-  .pi-foot{font-size:8px;color:#999;line-height:1.5;margin-bottom:8px}
   .os-page-2{margin-top:28px}
   .no-data{color:#bbb;font-size:9px;padding:10px 8px}
 
@@ -8841,7 +8832,7 @@ function trLiveQuarterInfo(q) {
    MODULE · PIVOT TABLE
    ═══════════════════════════════════════════════════════════ */
 
-/* ── Buy Flow Penetration Index — Pivot + One-Sheeter roll-up ──
+/* ── Buy Flow Penetration Index — Pivot roll-up ──
    Same adapted arithmetic as crPenetrationScoreRows (Creative Health
    export) — see the ADAPTATION NOTE there: no S1/S2 split in the pipeline,
    so LPV is the combined GM landing-page count and there is no intent
