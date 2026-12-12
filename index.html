@@ -2701,6 +2701,43 @@ async function bqDetectDateField() {
   return (BQ_DATE_FIELD = null);
 }
 
+/* ── Market = the version name's prefix, not Strategy ──
+   Flashtalking version names carry the market: ARGC… is General Market,
+   DIECHI… is Hispanic Market (shown as "USH" throughout the dashboard).
+   Strategy was the only signal before, and versions whose Strategy didn't
+   say "USH" (notably the ones missing from the creative lookup) were all
+   counted as GM. Strategy is still the fallback for any other prefix. */
+const MKT_VERSION_PREFIXES = [['DIECHI', 'USH'], ['ARGC', 'GM']];
+function mktFromVersion(version) {
+  const v = String(version || '').trim().toUpperCase();
+  const hit = MKT_VERSION_PREFIXES.find(([p]) => v.startsWith(p));
+  return hit ? hit[1] : null;
+}
+function versionOfRow(row) {
+  return row['Version Name'] ?? row['FT Version Name'] ?? row['Version'] ?? row.version_name ?? row.version ?? '';
+}
+
+let BQ_VERSION_FIELD;   // undefined = not probed yet, null = none found
+async function bqDetectVersionField() {
+  if (BQ_VERSION_FIELD !== undefined) return BQ_VERSION_FIELD;
+  for (const field of CF_VERSION_FIELDS) {
+    try {
+      await bqQuery(`SELECT \`${field}\` FROM \`crk-dco-dash.reporting_data.deliveries_view\` LIMIT 1`);
+      return (BQ_VERSION_FIELD = field);
+    } catch (e) { /* try the next name */ }
+  }
+  console.warn('No version column found in deliveries_view — market falls back to Strategy only.');
+  return (BQ_VERSION_FIELD = null);
+}
+/* Call after bqDetectVersionField() has resolved. */
+function bqMktSql() {
+  const strategy = "WHEN `Strategy` LIKE '%USH%' THEN 'USH' ELSE 'GM'";
+  if (!BQ_VERSION_FIELD) return `CASE ${strategy} END`;
+  const v = `UPPER(TRIM(CAST(\`${BQ_VERSION_FIELD}\` AS STRING)))`;
+  const prefixes = MKT_VERSION_PREFIXES.map(([p, m]) => `WHEN STARTS_WITH(${v}, '${p}') THEN '${m}'`).join(' ');
+  return `CASE ${prefixes} ${strategy} END`;
+}
+
 async function bqQuery(sql) {
   const res = await fetch('api/bq-query', {
     method: 'POST',
@@ -2731,10 +2768,11 @@ async function gcsFetchObject(name) {
 async function loadBigQueryData() {
   try {
     const P = bqPeriodSql(await bqDetectDateField());
+    await bqDetectVersionField();
     const [qRows, sRows, anStageRows, anCreativeRows] = await Promise.all([
       bqQuery(`
         SELECT ${P.q} as quarter,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+          ${bqMktSql()} as mkt,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
           SAFE_DIVIDE(SUM(\`Clicks\`), SUM(\`Total Ads Requested\`)) as ctr,
@@ -2751,7 +2789,7 @@ async function loadBigQueryData() {
       `),
       bqQuery(`
         SELECT ${P.q} as quarter, ${BQ_STAGE_ALL_SQL} as stage,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+          ${bqMktSql()} as mkt,
           SUM(\`Total Ads Requested\`) as imps,
           SUM(\`Clicks\`) as clicks,
           SAFE_DIVIDE(SUM(\`Clicks\`), SUM(\`Total Ads Requested\`)) as ctr,
@@ -2768,7 +2806,7 @@ async function loadBigQueryData() {
       bqQuery(`
         SELECT
           ${P.q} as q,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+          ${bqMktSql()} as mkt,
           ${BQ_STAGE_ALL_SQL} as stage,
           SAFE_DIVIDE(SUM(\`Total Ads Requested\`), NULLIF(SUM(\`Cookie ID Reach: Total Ad Reach\`), 0)) as freq,
           SUM(\`Total Ads Requested\`) as imps,
@@ -2793,7 +2831,7 @@ async function loadBigQueryData() {
       bqQuery(`
         SELECT
           ${P.q} as q,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+          ${bqMktSql()} as mkt,
           ${BQ_STAGE_ALL_SQL} as stage,
           ${BQ_CREATIVE_ALL_SQL} as creative,
           ARRAY_TO_STRING(ARRAY_AGG(DISTINCT CAST(\`Version ID\` AS STRING) IGNORE NULLS LIMIT 500), ' ') as versionIds,
@@ -2931,6 +2969,7 @@ async function tryLoadStageCreativeDailyData() {
   if (!CURRENT_USER || anDailyAttempted) return;
   anDailyAttempted = true;
   const detected = await bqDetectDateField();
+  await bqDetectVersionField();
   const dateFields = detected ? [detected] : BQ_DATE_FIELDS;
 
   for (const field of dateFields) {
@@ -2941,7 +2980,7 @@ async function tryLoadStageCreativeDailyData() {
           SELECT
             ${P.day} as day,
             ${P.q} as q,
-            CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+            ${bqMktSql()} as mkt,
             ${BQ_STAGE_ALL_SQL} as stage,
             SUM(\`Total Ads Requested\`) as imps,
             SUM(\`Clicks\`) as clicks,
@@ -2960,7 +2999,7 @@ async function tryLoadStageCreativeDailyData() {
           SELECT
             ${P.day} as day,
             ${P.q} as q,
-            CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+            ${bqMktSql()} as mkt,
             ${BQ_STAGE_ALL_SQL} as stage,
             ${BQ_CREATIVE_ALL_SQL} as creative,
             TRIM(\`Site\`) as site,
@@ -3158,6 +3197,8 @@ function quarterFromActivityDate(dateStr) {
 }
 
 function marketFromDeliveryRow(row) {
+  const byVersion = mktFromVersion(versionOfRow(row));
+  if (byVersion) return byVersion;
   const strategy = row.placement_strategy || '';
   const creative = row.creative || '';
   return /_HM$/i.test(strategy) || /HISPANIC/i.test(creative) ? 'USH' : 'GM';
@@ -3289,6 +3330,8 @@ let MANUAL_PERF_DATA = (() => {
 function numCol(row, name) { return Number(row[name]) || 0; }
 
 function marketFromStrategyCol(row) {
+  const byVersion = mktFromVersion(versionOfRow(row));
+  if (byVersion) return byVersion;
   return /USH/i.test(row['Strategy'] || '') ? 'USH' : 'GM';
 }
 
@@ -5650,6 +5693,7 @@ async function vfLoadVersionData() {
     return;
   }
   VF_FIELD            = probe.field;
+  await bqDetectVersionField();
   VF_OFFER_BY_VERSION = probe.map;
 
   try {
@@ -5657,7 +5701,7 @@ async function vfLoadVersionData() {
     const rows = await bqQuery(`
       SELECT
         ${P.q} as q,
-        CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+        ${bqMktSql()} as mkt,
         ${BQ_STAGE_ALL_SQL} as stage,
         ${BQ_CREATIVE_ALL_SQL} as creative,
         \`${VF_FIELD}\` as version,${VF_METRIC_COLS}
@@ -5693,7 +5737,7 @@ async function vfFetchVersionDaily(version) {
         SELECT
           ${P.day} as day,
           ${P.q} as q,
-          CASE WHEN \`Strategy\` LIKE '%USH%' THEN 'USH' ELSE 'GM' END as mkt,
+          ${bqMktSql()} as mkt,
           ${BQ_STAGE_ALL_SQL} as stage,
           ${BQ_CREATIVE_ALL_SQL} as creative,${VF_METRIC_COLS}
         FROM \`crk-dco-dash.reporting_data.deliveries_view\`
@@ -8636,29 +8680,18 @@ document.getElementById('downloadOneSheeterBtn').addEventListener('click', gener
    page. This queries them straight from deliveries_view, scoped to the
    Overview's current Quarter / Market / Date Range filters, as a worklist
    of versions to add to creative_lookup. */
-async function unmappedVersionField() {
-  if (VF_FIELD) return VF_FIELD;
-  for (const field of CF_VERSION_FIELDS) {
-    try {
-      await bqQuery(`SELECT \`${field}\` FROM \`crk-dco-dash.reporting_data.deliveries_view\` LIMIT 1`);
-      return field;
-    } catch (e) { /* try the next name */ }
-  }
-  return null;
-}
-
 async function exportUnmappedVersions() {
   const btn = document.getElementById('exportUnmappedBtn');
   const label = btn.innerHTML;
   btn.disabled = true; btn.textContent = 'Exporting…';
   try {
     const qSel = ovQs.length ? ovQs : [...ALL_QS];
-    const [dateField, verField] = await Promise.all([bqDetectDateField(), unmappedVersionField()]);
+    const [dateField, verField] = await Promise.all([bqDetectDateField(), bqDetectVersionField()]);
     if (!dateField) throw new Error('No delivery date column found in deliveries_view, so unmapped rows can\'t be placed in a quarter.');
     if (!verField)  throw new Error('No version column found in deliveries_view (tried ' + CF_VERSION_FIELDS.join(', ') + ').');
 
     const P = bqPeriodSql(dateField);
-    const mktSql = "CASE WHEN `Strategy` LIKE '%USH%' THEN 'USH' ELSE 'GM' END";
+    const mktSql = bqMktSql();
     const where = [
       P.where,
       `${P.q} IN (${qSel.map(bqLiteral).join(', ')})`,
